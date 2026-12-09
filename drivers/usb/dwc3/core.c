@@ -1573,6 +1573,8 @@ skip_clk_reset:
 	if (ret)
 		goto err2;
 
+	dwc3_debugfs_init(dwc);
+
 	if (dwc3_is_otg_or_drd(dwc) ||
 		dwc->dr_mode == USB_DR_MODE_PERIPHERAL) {
 		ret = dwc3_gadget_init(dwc);
@@ -1599,10 +1601,10 @@ skip_clk_reset:
 	count++;
 
 	pm_runtime_allow(dev);
-	dwc3_debugfs_init(dwc);
 	return 0;
 
 err3:
+	dwc3_debugfs_exit(dwc);
 	dwc3_free_scratch_buffers(dwc);
 err2:
 	dwc3_free_event_buffers(dwc);

@@ -3912,6 +3912,7 @@ static struct file_system_type f2fs_fs_type = {
 	.fs_flags	= FS_REQUIRES_DEV,
 };
 MODULE_ALIAS_FS("f2fs");
+MODULE_SOFTDEP("pre: crc32");
 
 static int __init init_inodecache(void)
 {
