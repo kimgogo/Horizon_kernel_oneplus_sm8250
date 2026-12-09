@@ -1263,7 +1263,8 @@ static void ngd_slim_setup(struct msm_slim_ctrl *dev)
 	u32 new_cfg = NGD_CFG_ENABLE;
 	u32 cfg = readl_relaxed(dev->base +
 				 NGD_BASE(dev->ctrl.nr, dev->ver));
-	if (dev->state == MSM_CTRL_DOWN) {
+	if (dev->state == MSM_CTRL_DOWN ||
+		dev->state == MSM_CTRL_ASLEEP) {
 		/* if called after SSR, cleanup and re-assign */
 		if (dev->use_tx_msgqs != MSM_MSGQ_RESET)
 			msm_slim_deinit_ep(dev, &dev->tx_msgq,
@@ -1445,8 +1446,10 @@ hw_init_retry:
 		/*
 		 * ADSP power collapse case, where HW wasn't reset.
 		 */
-		if (int_en != 0)
+		if (int_en != 0) {
+			ngd_slim_setup(dev);
 			return 0;
+		}
 
 		/* Retention */
 		if (dev->use_rx_msgqs == MSM_MSGQ_ENABLED)
@@ -2226,8 +2229,14 @@ static int ngd_slim_runtime_suspend(struct device *device)
 	}
 	if (ret && ret != -EBUSY)
 		SLIM_INFO(dev, "slim resource not idle:%d\n", ret);
-	if (!ret || ret == -ETIMEDOUT)
+	if (!ret || ret == -ETIMEDOUT) {
+		/* Suspend is proceeding: exit SPS/DMA (upstream
+		 * 4.19.205 exits DMA at runtime_suspend). Done here,
+		 * once power_down has agreed, so a -EBUSY refusal
+		 * leaves the pipes connected for the live device. */
+		msm_slim_sps_exit(dev, false);
 		dev->state = MSM_CTRL_ASLEEP;
+	}
 	mutex_unlock(&dev->tx_lock);
 	SLIM_INFO(dev, "Slim runtime suspend: ret %d\n", ret);
 	return ret;
