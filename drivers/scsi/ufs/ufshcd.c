@@ -1071,8 +1071,20 @@ static inline void __ufshcd_print_host_regs(struct ufs_hba *hba, bool no_sleep)
 	if (!(hba->ufshcd_dbg_print & UFSHCD_DBG_PRINT_HOST_REGS_EN))
 		return;
 
-	ufshcd_hex_dump(hba, "host regs", hba->mmio_base,
-			UFSHCI_REG_SPACE_SIZE);
+	/* Skip the UIC error code registers when dumping host
+	 * registers: reading them clears the error codes. */
+	{
+		u32 regs[UFSHCI_REG_SPACE_SIZE / sizeof(u32)] = { 0 };
+		int pos;
+
+		for (pos = 0; pos < UFSHCI_REG_SPACE_SIZE; pos += 4) {
+			if (pos >= REG_UIC_ERROR_CODE_PHY_ADAPTER_LAYER &&
+			    pos <= REG_UIC_ERROR_CODE_DME)
+				continue;
+			regs[pos / 4] = ufshcd_readl(hba, pos);
+		}
+		ufshcd_hex_dump(hba, "host regs", regs, UFSHCI_REG_SPACE_SIZE);
+	}
 	dev_err(hba->dev, "hba->ufs_version = 0x%x, hba->capabilities = 0x%x\n",
 		hba->ufs_version, hba->capabilities);
 	dev_err(hba->dev,
