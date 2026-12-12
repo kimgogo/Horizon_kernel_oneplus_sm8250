@@ -1629,6 +1629,8 @@ skip_clk_reset:
 	count++;
 
 	pm_runtime_allow(dev);
+	dma_set_max_seg_size(dev, UINT_MAX);
+
 	return 0;
 
 err3:
