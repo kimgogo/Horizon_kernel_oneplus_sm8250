@@ -2015,6 +2015,7 @@ static int ufs_qcom_parse_reg_info(struct ufs_qcom_host *host, char *name,
 	struct ufs_vreg *vreg = NULL;
 	struct device *dev = host->hba->dev;
 	struct device_node *np = dev->of_node;
+	struct device_node *supply_np;
 
 	if (!np) {
 		dev_err(dev, "%s: non DT initialization\n", __func__);
@@ -2022,12 +2023,14 @@ static int ufs_qcom_parse_reg_info(struct ufs_qcom_host *host, char *name,
 	}
 
 	snprintf(prop_name, MAX_PROP_SIZE, "%s-supply", name);
-	if (!of_parse_phandle(np, prop_name, 0)) {
+	supply_np = of_parse_phandle(np, prop_name, 0);
+	if (!supply_np) {
 		dev_info(dev, "%s: Unable to find %s regulator, assuming enabled\n",
 			 __func__, prop_name);
 		ret = -ENODEV;
 		goto out;
 	}
+	of_node_put(supply_np);
 
 	vreg = devm_kzalloc(dev, sizeof(*vreg), GFP_KERNEL);
 	if (!vreg)
