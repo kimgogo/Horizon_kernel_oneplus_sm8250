@@ -781,7 +781,8 @@ struct irq_domain *of_msi_map_get_device_domain(struct device *dev, u32 rid)
  * @np: device node for @dev
  * @token: bus type for this domain
  *
- * Parse the msi-parent property and returns the corresponding MSI domain.
+ * Parse the msi-parent property (both the simple and the complex
+ * versions), and returns the corresponding MSI domain.
  *
  * Returns: the MSI domain for this device (or NULL on failure).
  */
@@ -790,8 +791,26 @@ struct irq_domain *of_msi_get_domain(struct device *dev,
 				     enum irq_domain_bus_token token)
 {
 	struct of_phandle_iterator it;
+	struct device_node *msi_np;
 	struct irq_domain *d;
 	int err;
+
+	/*
+	 * Check for a single msi-parent property. Vendor DTs (e.g.
+	 * kona PCIe) use this simple form without #msi-cells on the
+	 * MSI controller node; the phandle iterator below requires
+	 * #msi-cells and would fail to find the domain for them.
+	 */
+	msi_np = of_parse_phandle(np, "msi-parent", 0);
+	if (msi_np) {
+		if (!of_property_read_bool(msi_np, "#msi-cells")) {
+			d = irq_find_matching_host(msi_np, token);
+			if (!d)
+				of_node_put(msi_np);
+			return d;
+		}
+		of_node_put(msi_np);
+	}
 
 	of_for_each_phandle(&it, err, np, "msi-parent", "#msi-cells", 0) {
 		d = irq_find_matching_host(it.node, token);
