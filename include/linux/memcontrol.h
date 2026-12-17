@@ -195,6 +195,9 @@ struct memcg_padding {
  * to help the administrator determine what knobs to tune.
  */
 struct mem_cgroup {
+#ifdef CONFIG_LRU_GEN
+	struct lru_gen_mm_list mm_list;
+#endif
 	struct cgroup_subsys_state css;
 
 	/* Private memcg ID. Used to ID objects that outlive the cgroup */
@@ -558,6 +561,15 @@ extern int do_swap_account;
 struct mem_cgroup *lock_page_memcg(struct page *page);
 void __unlock_page_memcg(struct mem_cgroup *memcg);
 void unlock_page_memcg(struct page *page);
+static inline bool mem_cgroup_trylock_pages(struct mem_cgroup *memcg)
+{
+	rcu_read_lock();
+	if (mem_cgroup_disabled() || !atomic_read(&memcg->moving_account))
+		return true;
+	rcu_read_unlock();
+	return false;
+}
+static inline void mem_cgroup_unlock_pages(void) { rcu_read_unlock(); }
 
 /*
  * idx can be of type enum memcg_stat_item or node_stat_item.
@@ -1099,6 +1111,8 @@ static inline void count_memcg_events(struct mem_cgroup *memcg,
 				      unsigned long count)
 {
 }
+static inline bool mem_cgroup_trylock_pages(struct mem_cgroup *memcg) { rcu_read_lock(); return true; }
+static inline void mem_cgroup_unlock_pages(void) { rcu_read_unlock(); }
 
 static inline void count_memcg_page_event(struct page *page,
 					  int idx)

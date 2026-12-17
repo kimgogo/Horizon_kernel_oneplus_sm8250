@@ -231,6 +231,8 @@ switch_mm(struct mm_struct *prev, struct mm_struct *next,
 {
 	if (prev != next)
 		__switch_mm(next);
+	if (IS_ENABLED(CONFIG_LRU_GEN) && next != &init_mm)
+		lru_gen_use_mm(next);
 
 	/*
 	 * Update the saved TTBR0_EL1 of the scheduled-in task as the previous
