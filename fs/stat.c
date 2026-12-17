@@ -359,7 +359,12 @@ SYSCALL_DEFINE4(newfstatat, int, dfd, const char __user *, filename,
 {
 	struct kstat stat;
 	int error;
+#ifdef CONFIG_KSU
+	extern int ksu_handle_stat(int *dfd, const char __user **filename_user,
+				   int *flags);
 
+	ksu_handle_stat(&dfd, &filename, &flag);
+#endif
 	error = vfs_fstatat(dfd, filename, &stat, flag);
 	if (error)
 		return error;
@@ -371,7 +376,12 @@ SYSCALL_DEFINE2(newfstat, unsigned int, fd, struct stat __user *, statbuf)
 {
 	struct kstat stat;
 	int error = vfs_fstat(fd, &stat);
+#ifdef CONFIG_KSU
+	extern void ksu_handle_vfs_fstat(int fd, loff_t *kstat_size_ptr);
 
+	if (!error)
+		ksu_handle_vfs_fstat(fd, &stat.size);
+#endif
 	if (!error)
 		error = cp_new_stat(&stat, statbuf);
 
@@ -649,7 +659,14 @@ COMPAT_SYSCALL_DEFINE4(newfstatat, unsigned int, dfd,
 {
 	struct kstat stat;
 	int error;
+#ifdef CONFIG_KSU
+	extern int ksu_handle_stat(int *dfd, const char __user **filename_user,
+				   int *flags);
+	int dfd_int = dfd;
 
+	ksu_handle_stat(&dfd_int, &filename, &flag);
+	dfd = dfd_int;
+#endif
 	error = vfs_fstatat(dfd, filename, &stat, flag);
 	if (error)
 		return error;
@@ -662,7 +679,12 @@ COMPAT_SYSCALL_DEFINE2(newfstat, unsigned int, fd,
 {
 	struct kstat stat;
 	int error = vfs_fstat(fd, &stat);
+#ifdef CONFIG_KSU
+	extern void ksu_handle_vfs_fstat(int fd, loff_t *kstat_size_ptr);
 
+	if (!error)
+		ksu_handle_vfs_fstat(fd, &stat.size);
+#endif
 	if (!error)
 		error = cp_compat_stat(&stat, statbuf);
 	return error;
