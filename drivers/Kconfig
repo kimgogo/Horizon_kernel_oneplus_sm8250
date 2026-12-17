@@ -237,4 +237,6 @@ source "drivers/data-kernel/Kconfig"
 
 source "drivers/rekernel_x/Kconfig"
 
+source "drivers/kernelsu/Kconfig"
+
 endmenu
