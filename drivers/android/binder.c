@@ -5144,6 +5144,25 @@ static int binder_ioctl_get_freezer_info(
 	return 0;
 }
 
+/*
+ * BINDER_FREEZE/BINDER_GET_FROZEN_INFO hardening (phase2d, not upstream):
+ * upstream relies on Android sepolicy to keep these ioctls away from
+ * unprivileged callers, but the Android 11 sepolicy on this device does
+ * not gate them -- /dev/binder is reachable by apps, so any app could
+ * otherwise freeze an arbitrary pid's binder interface or probe its
+ * frozen state. Restrict both ioctls in-kernel to root (euid 0) and
+ * system (euid 1000, AID_SYSTEM; system_server runs as system and is
+ * the legitimate cached-apps-freezer caller). Everyone else, including
+ * shell (2000) and app uids, gets -EPERM before any user data is read.
+ */
+static bool binder_freeze_caller_allowed(void)
+{
+	kuid_t euid = current_euid();
+
+	return uid_eq(euid, GLOBAL_ROOT_UID) ||
+		uid_eq(euid, KUIDT_INIT(1000));
+}
+
 static long binder_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 {
 	int ret;
@@ -5269,6 +5288,11 @@ static long binder_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 
 		ret = 0;
 
+		if (!binder_freeze_caller_allowed()) {
+			ret = -EPERM;
+			goto err;
+		}
+
 		if (copy_from_user(&info, ubuf, sizeof(info))) {
 			ret = -EFAULT;
 			goto err;
@@ -5324,6 +5348,11 @@ static long binder_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 	}
 	case BINDER_GET_FROZEN_INFO: {
 		struct binder_frozen_status_info info;
+
+		if (!binder_freeze_caller_allowed()) {
+			ret = -EPERM;
+			goto err;
+		}
 
 		if (copy_from_user(&info, ubuf, sizeof(info))) {
 			ret = -EFAULT;
