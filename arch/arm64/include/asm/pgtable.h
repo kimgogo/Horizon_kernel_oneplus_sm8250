@@ -672,6 +672,16 @@ static inline int pmdp_set_access_flags(struct vm_area_struct *vma,
  * Atomic pte/pmd modifications.
  */
 #define __HAVE_ARCH_PTEP_TEST_AND_CLEAR_YOUNG
+#ifdef CONFIG_ARM64_HW_AFDBM
+#include <asm/cpufeature.h>
+/* phase2q: MGLRU MM walk needs real HW access-flag detection.
+ * Sanitised HADBS is the all-CPU minimum (FTR_LOWER_SAFE), matching
+ * proc.S which sets TCR_HA per-CPU only when HAFDBS != 0. Never
+ * hardcode true: a CPU without HAFDBS would fault-storm on AF clear. */
+#define arch_has_hw_pte_young() \
+	(((read_sanitised_ftr_reg(SYS_ID_AA64MMFR1_EL1) >> \
+	   ID_AA64MMFR1_HADBS_SHIFT) & 0xf) != 0)
+#endif
 static inline int __ptep_test_and_clear_young(pte_t *ptep)
 {
 	pte_t old_pte, pte;
