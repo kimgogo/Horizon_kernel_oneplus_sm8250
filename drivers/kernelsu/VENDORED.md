@@ -19,6 +19,8 @@ Local adaptations:
   defaults both to `y`) so the driver is only enabled explicitly from the
   device defconfig, and SUSFS is never pulled in by default. SUSFS also
   requires its separate kernel-side core, which is not in this tree.
+- `kernel_includes.h`: `<linux/static_call.h>` (5.10+) include guarded
+  by version; nothing in the driver uses static calls on 4.19.
 - `CONFIG_KPM` keeps its upstream default `n`; enabling it would select
   `KALLSYMS_ALL`.
 
