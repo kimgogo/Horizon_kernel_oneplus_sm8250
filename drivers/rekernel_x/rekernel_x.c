@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0
+// SPDX-License-Identifier: GPL-2.0-only
 /*
  * ReKernel / ReKernel-X tombstone event reporting (built-in, 4.19 port).
  *

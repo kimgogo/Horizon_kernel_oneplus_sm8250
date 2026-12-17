@@ -92,7 +92,7 @@ static int walk_pud_range(p4d_t *p4d, unsigned long addr, unsigned long end,
 		if (walk->pud_entry) {
 			spinlock_t *ptl = pud_trans_huge_lock(pud, walk->vma);
 
-			/* phase2q: MGLRU pud_entry walks PMD/PTE itself;
+			/* MGLRU pud_entry walks PMD/PTE itself;
 			 * call it for ordinary PUDs too, not only trans-huge. */
 			err = walk->pud_entry(pud, addr, next, walk);
 			if (ptl)

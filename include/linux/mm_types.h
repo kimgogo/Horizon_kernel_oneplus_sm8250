@@ -584,7 +584,7 @@ static inline void lru_gen_init_mm(struct mm_struct *mm)
 static inline void lru_gen_use_mm(struct mm_struct *mm)
 {
 	if (list_empty(&mm->lru_gen.list))
-		return; /* phase2p: mm list populated only when enabled */
+		return; /* mm list populated only when enabled */
 
 	if (!nodes_full(mm->lru_gen.nodes))
 		nodes_setall(mm->lru_gen.nodes);

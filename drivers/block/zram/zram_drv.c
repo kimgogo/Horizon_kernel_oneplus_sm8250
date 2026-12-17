@@ -1867,19 +1867,15 @@ static ssize_t disksize_store(struct device *dev,
 	int err;
 
 	/*
-	 * Upstream memparse() parsing was restored in phase2k (the
-	 * author hardcoded 4096MiB and silently ignored the
-	 * request).  The ROM requests ~2.05GiB (2202009600 bytes,
-	 * device-verified); this experiment deliberately floors any
-	 * request to 6GiB on this 8GiB device to trial a larger
-	 * retention pool, with an 8GiB (RAM size) ceiling, so the
-	 * effective range is [6GiB, 8GiB].  An unparseable or zero
-	 * request falls back to the same 6GiB floor instead of
-	 * failing, so a ROM boot script writing an unexpected
-	 * format cannot leave the device without swap.  Runtime
-	 * writes cannot go below 6GiB; returning to a smaller
-	 * capacity requires a new package.  Every applied request
-	 * is logged with the writer.
+	 * Parse the requested size with memparse() (the vendor code
+	 * hardcoded 4096MiB and silently ignored the request), then
+	 * clamp to [6GiB, 8GiB] on this 8GiB device: the ROM requests
+	 * about 2.05GiB, which the floor raises to 6GiB.  An
+	 * unparseable or zero request falls back to 6GiB instead of
+	 * failing, so a boot script writing an unexpected format
+	 * cannot leave the device without swap.  Runtime writes
+	 * cannot go below 6GiB.  Every applied request is logged
+	 * with its writer.
 	 */
 	requested = memparse(buf, &end);
 	if (*end == 'B' || *end == 'b')

@@ -3794,7 +3794,7 @@ static bool try_to_inc_max_seq(struct lruvec *lruvec, unsigned long max_seq,
 done:
 	if (!success) {
 		if (!current_is_kswapd() && !sc->priority)
-			/* phase2p: wait_event_killable removed (upstream ffffed91) */
+			/* wait_event_killable removed (upstream ffffed91) */
 
 		return max_seq < READ_ONCE(lrugen->max_seq);
 	}
@@ -3906,7 +3906,7 @@ static bool age_lruvec(struct lruvec *lruvec, struct scan_control *sc,
 }
 
 /* to protect the working set of the last N jiffies */
-static unsigned long lru_gen_min_ttl __read_mostly = 0; /* phase2p: min_ttl=0 */
+static unsigned long lru_gen_min_ttl __read_mostly = 0; /* min_ttl=0 */
 static int lru_gen_min_ttl_unsatisfied;
 
 static void lru_gen_age_node(struct pglist_data *pgdat, struct scan_control *sc)
@@ -4700,7 +4700,7 @@ static ssize_t store_min_ttl(struct kobject *kobj, struct kobj_attribute *attr,
 }
 
 static struct kobj_attribute lru_gen_min_ttl_attr = __ATTR(
-	min_ttl_ms, 0444, show_min_ttl, NULL /* phase2p locked */
+	min_ttl_ms, 0444, show_min_ttl, NULL /* locked */
 );
 
 static ssize_t show_min_ttl_unsatisfied(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
@@ -4756,7 +4756,7 @@ static ssize_t store_enable(struct kobject *kobj, struct kobj_attribute *attr,
 }
 
 static struct kobj_attribute lru_gen_enabled_attr = __ATTR(
-	enabled, 0444, show_enable, NULL /* phase2p locked enabled=0 */
+	enabled, 0444, show_enable, NULL /* locked */
 );
 
 static struct attribute *lru_gen_attrs[] = {
@@ -5172,7 +5172,7 @@ static int __init init_lru_gen(void)
 	if (sysfs_create_group(mm_kobj, &lru_gen_attr_group))
 		pr_err("lru_gen: failed to create sysfs group\n");
 
-	debugfs_create_file("lru_gen", 0444, NULL, NULL, &lru_gen_ro_fops); /* phase2p locked */
+	debugfs_create_file("lru_gen", 0444, NULL, NULL, &lru_gen_ro_fops); /* locked */
 	debugfs_create_file("lru_gen_full", 0444, NULL, NULL, &lru_gen_ro_fops);
 
 	return 0;
@@ -5512,7 +5512,7 @@ static bool shrink_node(pg_data_t *pgdat, struct scan_control *sc)
 		 * making the cost model (i.e. scan:free) different from that
 		 * of LRU.
 		 */
-		/* phase2q: zero-scanned guard, MGLRU-scoped and
+		/* zero-scanned guard, MGLRU-scoped and
 		 * priority-scoped. vmpressure reports 100 on
 		 * scanned==0, false-triggering Simple LMK on
 		 * aging-only/empty-gen passes at shallow priority

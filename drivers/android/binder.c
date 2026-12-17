@@ -3122,7 +3122,7 @@ static void rkx_free_async_locked(struct binder_transaction *t,
 		old->buffer = NULL;
 		fw->t = old;
 		INIT_WORK(&fw->work, rkx_fa_release);
-		pr_info_ratelimited("rekernel_x: free-async drop pid=%d code=%d\n",
+		pr_debug("rekernel_x: free-async drop pid=%d code=%d\n",
 				    proc->pid, t->code);
 		schedule_work(&fw->work);
 		return;
@@ -5525,7 +5525,7 @@ static int binder_ioctl_get_freezer_info(
 }
 
 /*
- * BINDER_FREEZE/BINDER_GET_FROZEN_INFO hardening (phase2d, not upstream):
+ * BINDER_FREEZE/BINDER_GET_FROZEN_INFO hardening (not upstream):
  * upstream relies on Android sepolicy to keep these ioctls away from
  * unprivileged callers, but the Android 11 sepolicy on this device does
  * not gate them -- /dev/binder is reachable by apps, so any app could

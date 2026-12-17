@@ -105,6 +105,5 @@ static void __exit lz4kd_mod_fini(void)
 module_init(lz4kd_mod_init);
 module_exit(lz4kd_mod_fini);
 
-MODULE_LICENSE("GPL");
 MODULE_DESCRIPTION("LZ4KD Compression Algorithm");
 MODULE_ALIAS_CRYPTO("lz4kd");

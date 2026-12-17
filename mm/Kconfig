@@ -865,15 +865,14 @@ config LRU_GEN
 	default y
 	help
 	  A high performance LRU implementation to overcommit memory.
-	  Runtime switch defaults OFF on kebab (phase2p); enabling is a
-	  separate A/B step. If unsure, say Y.
+	  If unsure, say Y.
 
 config LRU_GEN_ENABLED
 	bool "Enable by default"
 	depends on LRU_GEN
 	default n
 	help
-	  Must stay N on kebab until P3 A/B validation.
+	  Enable MGLRU at boot.
 
 config LRU_GEN_STATS
 	bool "Full stats for debugging"

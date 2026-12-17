@@ -575,7 +575,7 @@ static void lru_deactivate_file_fn(struct page *page, struct lruvec *lruvec,
 		/*
 		 * The page's writeback ends up during pagevec
 		 * We moves tha page into tail of inactive.
-		 * phase2q: under MGLRU add_page_to_lru_list already put
+		 * under MGLRU add_page_to_lru_list already put
 		 * the page in the oldest generation; moving it to the
 		 * legacy list would strand it unscanned with gen
 		 * accounting intact.

@@ -1826,13 +1826,14 @@ config CRYPTO_LZ4
 	  This is the LZ4 algorithm.
 
 config CRYPTO_LZ4KD
-	tristate "LZ4KD compression algorithm (local experiment)"
+	tristate "LZ4KD compression algorithm"
 	select CRYPTO_ALGAPI
 	select CRYPTO_ACOMP2
 	select LZ4KD_COMPRESS
 	select LZ4KD_DECOMPRESS
 	help
-	  LZ4KD algorithm for ZRAM. Local experiment only.
+	  LZ4KD algorithm for ZRAM (4096/8192 geometry only).
+	  Licence unresolved: Huawei copyright, no SPDX grant.
 
 config CRYPTO_LZ4HC
 	tristate "LZ4HC compression algorithm"

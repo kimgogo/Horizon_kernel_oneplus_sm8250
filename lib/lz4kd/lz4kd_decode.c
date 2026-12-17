@@ -239,5 +239,4 @@ int lz4kd_decode(
 }
 EXPORT_SYMBOL(lz4kd_decode);
 
-MODULE_LICENSE("Dual BSD/GPL");
 MODULE_DESCRIPTION("LZ4K decoder");

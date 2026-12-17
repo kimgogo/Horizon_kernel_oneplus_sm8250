@@ -13,4 +13,5 @@ config REKERNEL_X_FREE_ASYNC
 	default n
 	help
 	  Drop superseded oneway transactions queued for frozen apps.
-	  Dangerous, keep off unless separately validated.
+	  Superseded notifications may be dropped; only the latest
+	  transaction per code is retained for a frozen app.

@@ -414,5 +414,4 @@ const char *lz4kd_version(void)
 }
 EXPORT_SYMBOL(lz4kd_version);
 
-MODULE_LICENSE("Dual BSD/GPL");
 MODULE_DESCRIPTION("LZ4K encoder");
