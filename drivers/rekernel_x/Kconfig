@@ -12,6 +12,16 @@ config REKERNEL_X_FREE_ASYNC
 	depends on REKERNEL_X
 	default n
 	help
-	  Drop superseded oneway transactions queued for frozen apps.
-	  Superseded notifications may be dropped; only the latest
-	  transaction per code is retained for a frozen app.
+	  Drop superseded oneway transactions queued for frozen apps,
+	  per free-async rule strategy: 1 = SKIP (drop nothing),
+	  2 = BY_CODE, 3 = BY_DATA.  With no matching rule the
+	  strategy defaults to BY_CODE.  BY_CODE drops only the
+	  first queued transaction matching all of: same code, same
+	  flags, same sender pid, no fd/ptr offsets in either parcel,
+	  same target node ptr/cookie; it does not guarantee that
+	  only the latest transaction per code is retained.
+	  BY_DATA (drop only identical parcel data) is not
+	  implemented and degrades to SKIP: nothing is dropped, and
+	  each hit is counted/logged ratelimited (see
+	  /sys/module/binder/parameters/rkx_free_async_by_data_skips).
+	  BY_DATA never falls back to BY_CODE.

@@ -3086,9 +3086,47 @@ static void rkx_fa_release(struct work_struct *work)
 	binder_proc_dec_tmpref(fw->proc);
 	kfree(fw);
 }
-/* Called with node lock + proc inner lock held. Drops first superseded
- * oneway transaction in node->async_todo. BY_DATA falls back to BY_CODE:
- * parcel bytes live in target address space and cannot be compared here. */
+/*
+ * Free-async observability: drops and BY_DATA
+ * skips are counted and logged ratelimited, never silenced to
+ * pr_debug.  Read-only counters:
+ *   /sys/module/binder/parameters/rkx_free_async_drops
+ *   /sys/module/binder/parameters/rkx_free_async_by_data_skips
+ */
+static atomic_long_t rkx_fa_drops = ATOMIC_LONG_INIT(0);
+static atomic_long_t rkx_fa_by_data_skips = ATOMIC_LONG_INIT(0);
+static int rkx_fa_drops_get(char *buf, const struct kernel_param *kp)
+{
+	return sprintf(buf, "%ld\n", atomic_long_read(&rkx_fa_drops));
+}
+static int rkx_fa_by_data_skips_get(char *buf,
+				    const struct kernel_param *kp)
+{
+	return sprintf(buf, "%ld\n",
+		       atomic_long_read(&rkx_fa_by_data_skips));
+}
+static const struct kernel_param_ops rkx_fa_drops_ops = {
+	.get = rkx_fa_drops_get,
+};
+static const struct kernel_param_ops rkx_fa_by_data_skips_ops = {
+	.get = rkx_fa_by_data_skips_get,
+};
+module_param_cb(rkx_free_async_drops, &rkx_fa_drops_ops, NULL, 0444);
+module_param_cb(rkx_free_async_by_data_skips,
+		&rkx_fa_by_data_skips_ops, NULL, 0444);
+
+/* Called with node lock + proc inner lock held.  Strategy 2
+ * (BY_CODE) drops the first superseded oneway transaction in
+ * node->async_todo matching the subset criteria below.
+ * Strategy 3 (BY_DATA, drop only identical parcel data) is NOT
+ * implemented: parcel bytes live in the target address space and
+ * cannot be compared here.  It therefore degrades to SKIP
+ * (strategy 1 semantics): nothing is dropped.  It must never
+ * fall back to BY_CODE, which would drop distinct notifications
+ * the rule asked to keep unless identical.  Each BY_DATA hit is
+ * counted and logged ratelimited so the degradation is visible,
+ * not silent.  Strategy 1 (SKIP) and unknown strategies also
+ * drop nothing. */
 static void rkx_free_async_locked(struct binder_transaction *t,
 				  struct binder_proc *proc,
 				  struct binder_node *node)
@@ -3096,7 +3134,14 @@ static void rkx_free_async_locked(struct binder_transaction *t,
 	struct binder_work *w;
 	struct rkx_fa_work *fw;
 
-	if ((t->rkx_strategy != 2 && t->rkx_strategy != 3) || !t->buffer ||
+	if (t->rkx_strategy == 3) {
+		long skips = atomic_long_inc_return(&rkx_fa_by_data_skips);
+
+		pr_info_ratelimited("rekernel_x: free-async BY_DATA not implemented, SKIP (no drop) pid=%d code=%d by_data_skips=%ld\n",
+				    proc->pid, t->code, skips);
+		return;
+	}
+	if (t->rkx_strategy != 2 || !t->buffer ||
 	    t->buffer->offsets_size)
 		return;
 	list_for_each_entry(w, &node->async_todo, entry) {
@@ -3122,8 +3167,9 @@ static void rkx_free_async_locked(struct binder_transaction *t,
 		old->buffer = NULL;
 		fw->t = old;
 		INIT_WORK(&fw->work, rkx_fa_release);
-		pr_debug("rekernel_x: free-async drop pid=%d code=%d\n",
-				    proc->pid, t->code);
+		pr_info_ratelimited("rekernel_x: free-async BY_CODE drop pid=%d code=%d drops=%ld\n",
+				    proc->pid, t->code,
+				    atomic_long_inc_return(&rkx_fa_drops));
 		schedule_work(&fw->work);
 		return;
 	}

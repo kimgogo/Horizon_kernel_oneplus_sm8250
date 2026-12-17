@@ -117,7 +117,7 @@ struct rkx_event {
 };
 
 static struct sock *rkx_legacy_sock;
-static int rkx_legacy_unit;
+static int rkx_legacy_unit = -1;
 static bool rkx_ready;
 
 /* Global event rate limit: burst 200, refill 200/s. Sync binder and
@@ -227,7 +227,10 @@ static DEFINE_SPINLOCK(rkx_fa_lock);
 int rkx_free_async_strategy(const char *rpc_name, int code)
 {
 	struct rkx_fa_rule *r;
-	int strategy = 2; /* BY_CODE default, SKIP=1 disables */
+	/* BY_CODE=2 default with no matching rule; SKIP=1 drops
+	 * nothing; BY_DATA=3 is not implemented in binder and
+	 * degrades to SKIP there (counted/logged, never BY_CODE). */
+	int strategy = 2;
 	unsigned long flags;
 
 	if (!rpc_name || !rpc_name[0])
@@ -716,7 +719,7 @@ static int __init rkx_init(void)
 	struct netlink_kernel_cfg cfg = { .input = rkx_legacy_input };
 	struct proc_dir_entry *dir;
 	char name[8];
-	int unit, ret;
+	int unit, genl_ret, nf_ret;
 
 	for (unit = RKX_LEGACY_MIN; unit < RKX_LEGACY_MAX; unit++) {
 		rkx_legacy_sock = netlink_kernel_create(&init_net, unit, &cfg);
@@ -728,16 +731,16 @@ static int __init rkx_init(void)
 	if (!rkx_legacy_sock)
 		pr_warn("rekernel_x: no free legacy netlink unit 22..25\n");
 
-	ret = genl_register_family(&rkx_genl_family);
-	if (ret)
-		pr_warn("rekernel_x: genl register failed %d\n", ret);
+	genl_ret = genl_register_family(&rkx_genl_family);
+	if (genl_ret)
+		pr_warn("rekernel_x: genl register failed %d\n", genl_ret);
 	else
 		rkx_genl_ready = true;
 
-	ret = nf_register_net_hooks(&init_net, rkx_nf_ops,
-				    ARRAY_SIZE(rkx_nf_ops));
-	if (ret)
-		pr_warn("rekernel_x: nf hooks failed %d\n", ret);
+	nf_ret = nf_register_net_hooks(&init_net, rkx_nf_ops,
+				       ARRAY_SIZE(rkx_nf_ops));
+	if (nf_ret)
+		pr_warn("rekernel_x: nf hooks failed %d\n", nf_ret);
 
 	if (rkx_legacy_sock) {
 		dir = proc_mkdir("rekernel", NULL);
@@ -746,9 +749,15 @@ static int __init rkx_init(void)
 			proc_create(name, 0644, dir, &rkx_proc_fops);
 		}
 	}
-	rkx_ready = true;
-	pr_info("rekernel_x: legacy unit %d, genl rekernel_x2 ready\n",
-		rkx_legacy_unit);
+	/* Report only what actually came up: a "ready" log line is
+	 * not proof if registration failed above.  Events dispatch
+	 * only if at least one transport is really available. */
+	rkx_ready = rkx_legacy_sock || rkx_genl_ready;
+	pr_info("rekernel_x: legacy unit %d (%s), genl rekernel_x2 %s, nf hooks %s\n",
+		rkx_legacy_unit,
+		rkx_legacy_sock ? "ready" : "unavailable",
+		rkx_genl_ready ? "ready" : "unavailable",
+		nf_ret ? "unavailable" : "ready");
 	return 0;
 }
 late_initcall(rkx_init);
