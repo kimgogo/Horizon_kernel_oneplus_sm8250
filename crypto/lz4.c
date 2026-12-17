@@ -66,11 +66,14 @@ static void lz4_exit(struct crypto_tfm *tfm)
 static int __lz4_compress_crypto(const u8 *src, unsigned int slen,
 				 u8 *dst, unsigned int *dlen, void *ctx)
 {
-	int out_len = LZ4_compress_default(src, dst,
-		slen, *dlen, ctx);
+	int out_len;
 
-	if (!out_len)
+	if (slen > LZ4_MAX_INPUT_SIZE || *dlen > INT_MAX)
 		return -EINVAL;
+
+	out_len = LZ4_compress_default(src, dst, slen, *dlen, ctx);
+	if (!out_len)
+		return -ENOSPC;
 
 	*dlen = out_len;
 	return 0;
@@ -94,9 +97,13 @@ static int lz4_compress_crypto(struct crypto_tfm *tfm, const u8 *src,
 static int __lz4_decompress_crypto(const u8 *src, unsigned int slen,
 				   u8 *dst, unsigned int *dlen, void *ctx)
 {
-	int out_len = LZ4_decompress_safe(src, dst, slen, *dlen);
+	int out_len;
 
-	if (out_len < 0)
+	if (slen > INT_MAX || *dlen > INT_MAX)
+		return -EINVAL;
+
+	out_len = LZ4_decompress_safe(src, dst, slen, *dlen);
+	if (out_len < 0 || out_len > *dlen)
 		return -EINVAL;
 
 	*dlen = out_len;
