@@ -31,6 +31,7 @@
 #include <linux/signal.h>
 #include <linux/signalfd.h>
 #include <linux/ratelimit.h>
+#include <linux/rekernel_x.h>
 #include <linux/tracehook.h>
 #include <linux/capability.h>
 #include <linux/freezer.h>
@@ -1269,6 +1270,12 @@ int do_send_sig_info(int sig, struct siginfo *info, struct task_struct *p,
 {
 	unsigned long flags;
 	int ret = -ESRCH;
+
+#ifdef CONFIG_REKERNEL_X
+	if ((sig == SIGKILL || sig == SIGTERM || sig == SIGABRT ||
+	     sig == SIGQUIT) && p != current && rkx_is_frozen(p))
+		rkx_report_signal(sig, p);
+#endif
 
 	if (lock_task_sighand(p, &flags)) {
 		ret = send_signal(sig, info, p, type);

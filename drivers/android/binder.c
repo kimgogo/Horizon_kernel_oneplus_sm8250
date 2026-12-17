@@ -71,6 +71,7 @@
 #include <linux/security.h>
 #include <linux/spinlock.h>
 #include <linux/ratelimit.h>
+#include <linux/rekernel_x.h>
 
 #include <uapi/linux/android/binder.h>
 #include <uapi/linux/sched/types.h>
@@ -652,6 +653,9 @@ struct binder_transaction {
 	 * during thread teardown
 	 */
 	spinlock_t lock;
+#ifdef CONFIG_REKERNEL_X
+	unsigned int rkx_strategy;
+#endif
 };
 
 /**
@@ -2878,6 +2882,66 @@ static int binder_fixup_parent(struct binder_transaction *t,
 	return 0;
 }
 
+
+#ifdef CONFIG_REKERNEL_X_FREE_ASYNC
+struct rkx_fa_work {
+	struct work_struct work;
+	struct binder_proc *proc;
+	struct binder_buffer *buffer;
+	struct binder_transaction *t;
+};
+static void rkx_fa_release(struct work_struct *work)
+{
+	struct rkx_fa_work *fw = container_of(work, struct rkx_fa_work, work);
+
+	binder_transaction_buffer_release(fw->proc, fw->buffer, 0, false);
+	binder_alloc_free_buf(&fw->proc->alloc, fw->buffer);
+	binder_free_transaction(fw->t);
+	binder_proc_dec_tmpref(fw->proc);
+	kfree(fw);
+}
+/* Called with node lock + proc inner lock held. Drops first superseded
+ * oneway transaction in node->async_todo. BY_DATA falls back to BY_CODE:
+ * parcel bytes live in target address space and cannot be compared here. */
+static void rkx_free_async_locked(struct binder_transaction *t,
+				  struct binder_proc *proc,
+				  struct binder_node *node)
+{
+	struct binder_work *w;
+	struct rkx_fa_work *fw;
+
+	if (t->rkx_strategy == 1 || !t->buffer ||
+	    t->buffer->offsets_size)
+		return;
+	list_for_each_entry(w, &node->async_todo, entry) {
+		struct binder_transaction *old =
+			container_of(w, struct binder_transaction, work);
+		if (w->type != BINDER_WORK_TRANSACTION || !old->buffer ||
+		    !(old->flags & TF_ONE_WAY) || old->code != t->code ||
+		    old->flags != t->flags ||
+		    old->buffer->pid != t->buffer->pid ||
+		    old->buffer->offsets_size ||
+		    !old->buffer->target_node ||
+		    old->buffer->target_node->ptr != node->ptr ||
+		    old->buffer->target_node->cookie != node->cookie)
+			continue;
+		fw = kmalloc(sizeof(*fw), GFP_ATOMIC);
+		if (!fw)
+			return;
+		list_del(&w->entry);
+		proc->tmp_ref++;
+		fw->proc = proc;
+		fw->buffer = old->buffer;
+		old->buffer->transaction = NULL;
+		old->buffer = NULL;
+		fw->t = old;
+		INIT_WORK(&fw->work, rkx_fa_release);
+		schedule_work(&fw->work);
+		return;
+	}
+}
+#endif
+
 /**
  * binder_proc_transaction() - sends a transaction to a process and wakes it up
  * @t:		transaction to send
@@ -2932,6 +2996,10 @@ static int binder_proc_transaction(struct binder_transaction *t,
 		return proc->is_frozen ? BR_FROZEN_REPLY : BR_DEAD_REPLY;
 	}
 
+#ifdef CONFIG_REKERNEL_X_FREE_ASYNC
+	if (oneway && pending_async && proc->is_frozen && !proc->is_dead)
+		rkx_free_async_locked(t, proc, node);
+#endif
 	if (!thread && !pending_async)
 		thread = binder_select_thread_ilocked(proc);
 
@@ -3293,6 +3361,63 @@ static void binder_transaction(struct binder_proc *proc,
 		}
 	}
 
+
+#ifdef CONFIG_REKERNEL_X
+	if (target_proc->tsk && (target_proc->is_frozen || rkx_is_frozen(target_proc->tsk)) &&
+	    proc->pid != target_proc->pid) {
+		unsigned int tuid = __kuid_val(task_uid(target_proc->tsk));
+		unsigned int fuid = __kuid_val(task_uid(proc->tsk));
+		if (reply) {
+			if (tuid <= 2000)
+				rkx_report_binder(RKX_BINDER_REPLY, 0,
+					proc->pid, fuid, target_proc->pid,
+					tuid, -1, "SYNC_BINDER_REPLY");
+		} else if (tuid > 10000) {
+			if (tr->flags & TF_ONE_WAY) {
+				char rpc[140] = { 0 };
+				char parcel[140];
+				size_t n = min_t(size_t, tr->data_size,
+						 sizeof(parcel));
+				if (!copy_from_user(parcel,
+						(void __user *)(uintptr_t)
+						tr->data.ptr.buffer, n)) {
+					size_t i, j = 0;
+					for (i = 16; i + 1 < n && j < sizeof(rpc) - 1; i += 2) {
+						if (!parcel[i])
+							break;
+						char c = parcel[i];
+						if ((c >= 'a' && c <= 'z') ||
+						    (c >= 'A' && c <= 'Z') ||
+						    (c >= '0' && c <= '9') ||
+						    c == '.' || c == '_' ||
+						    c == '/' || c == '$' ||
+						    c == '-')
+							rpc[j++] = c;
+						else
+							break;
+					}
+				}
+				rkx_report_binder(RKX_BINDER_TRANSACTION, 1,
+					proc->pid, fuid, target_proc->pid,
+					tuid, tr->code, rpc);
+				t->rkx_strategy =
+					rkx_free_async_strategy(rpc, tr->code);
+				if (binder_alloc_get_free_async_space(&target_proc->alloc) <
+				    3 * (tr->data_size + sizeof(struct binder_buffer)) ||
+				    binder_alloc_get_free_async_space(&target_proc->alloc) < (1 << 17))
+					rkx_report_binder(
+						RKX_BINDER_FREE_BUFFER_FULL, 1,
+						proc->pid, fuid,
+						target_proc->pid, tuid, -1,
+						"FREE_BUFFER_FULL");
+			} else {
+				rkx_report_binder(RKX_BINDER_TRANSACTION, 0,
+					proc->pid, fuid, target_proc->pid,
+					tuid, -1, "SYNC_BINDER");
+			}
+		}
+	}
+#endif
 	trace_binder_transaction(reply, t, target_node);
 
 	t->buffer = binder_alloc_new_buf(&target_proc->alloc, tr->data_size,
