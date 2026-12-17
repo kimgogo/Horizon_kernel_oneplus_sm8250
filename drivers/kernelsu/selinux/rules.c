@@ -41,23 +41,19 @@ static struct policydb *get_policydb(void)
 #endif
 
 // rwlock
-#if defined(KSU_COMPAT_USE_SELINUX_STATE)
-static inline rwlock_t *ksu_get_policy_rwlock(void)
-{
-    return &selinux_state.ss->policy_rwlock;
-}
-#elif defined(KSU_COMPAT_HAS_EXPORTED_POLICY_RWLOCK)
-static inline rwlock_t *ksu_get_policy_rwlock(void)
-{
-    extern rwlock_t policy_rwlock;
-    return &policy_rwlock;
-}
-#else
+/*
+ * Never take policy_rwlock on <5.10: apply_kernelsu_rules_fn() and
+ * handle_sepolicy_fn() perform GFP_KERNEL allocations and may sleep,
+ * while every other CPU spins in read_lock(&ss->policy_rwlock) on any
+ * SELinux check. Holding the write spinlock across that work deadlocks
+ * / watchdog-bites during PID 1 second_stage execve (observed as
+ * early CrashDump on kebab/Havoc-OS 11). Returning NULL selects the
+ * classic KernelSU stop_machine() path in both callers instead.
+ */
 static inline rwlock_t *ksu_get_policy_rwlock(void)
 {
     return NULL;
 }
-#endif
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 2, 0) || defined(KSU_COMPAT_HAS_BACKPORTED_CPUS_PTR)
 static inline cpumask_t *ksu_get_current_cpumask_t(void)
@@ -210,6 +206,16 @@ out_unlock:
 #else
 
     cpumask_t old_mask;
+#ifdef KSU_COMPAT_USE_SELINUX_STATE
+    if (!selinux_state.ss || !selinux_state.initialized ||
+        !selinux_state.ss->policydb.p_types.nprim ||
+        !selinux_state.ss->policydb.type_attr_map_array ||
+        !selinux_state.ss->policydb.type_val_to_struct_array ||
+        !selinux_state.ss->policydb.sym_val_to_name[SYM_TYPES]) {
+        pr_err("apply_kernelsu_rules: policy not loaded yet, skipping\n");
+        return;
+    }
+#endif
     db = get_policydb();
 
     rwlock_t *lock = ksu_get_policy_rwlock();
@@ -734,6 +740,17 @@ int handle_sepolicy(void __user *user_data, u64 data_len)
     ctx.ctx_payload = (void *)payload;
     ctx.ctx_data_len = (u64)data_len;
 
+#ifdef KSU_COMPAT_USE_SELINUX_STATE
+    if (!selinux_state.ss || !selinux_state.initialized ||
+        !selinux_state.ss->policydb.p_types.nprim ||
+        !selinux_state.ss->policydb.type_attr_map_array ||
+        !selinux_state.ss->policydb.type_val_to_struct_array ||
+        !selinux_state.ss->policydb.sym_val_to_name[SYM_TYPES]) {
+        pr_err("handle_sepolicy: policy not loaded yet\n");
+        ret = -EINVAL;
+        goto out_free;
+    }
+#endif
     rwlock_t *lock = ksu_get_policy_rwlock();
     if (!lock)
         goto do_stop_machine;
