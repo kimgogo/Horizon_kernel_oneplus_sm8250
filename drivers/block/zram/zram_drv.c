@@ -1858,21 +1858,56 @@ static void zram_reset_device(struct zram *zram)
 static ssize_t disksize_store(struct device *dev,
 		struct device_attribute *attr, const char *buf, size_t len)
 {
-	u64 disksize;
+	u64 disksize, requested;
 	struct zcomp *comp;
 	struct zram *zram = dev_to_zram(dev);
+	const char *note = "";
+	const u64 min_disksize = (u64)6 * SZ_1G;
+	char *end;
 	int err;
 
-	disksize = (u64)4096 * SZ_1M;
-	if (!disksize)
-		return -EINVAL;
-
+	/*
+	 * Upstream memparse() parsing was restored in phase2k (the
+	 * author hardcoded 4096MiB and silently ignored the
+	 * request).  The ROM requests ~2.05GiB (2202009600 bytes,
+	 * device-verified); this experiment deliberately floors any
+	 * request to 6GiB on this 8GiB device to trial a larger
+	 * retention pool, with an 8GiB (RAM size) ceiling, so the
+	 * effective range is [6GiB, 8GiB].  An unparseable or zero
+	 * request falls back to the same 6GiB floor instead of
+	 * failing, so a ROM boot script writing an unexpected
+	 * format cannot leave the device without swap.  Runtime
+	 * writes cannot go below 6GiB; returning to a smaller
+	 * capacity requires a new package.  Every applied request
+	 * is logged with the writer.
+	 */
+	requested = memparse(buf, &end);
+	if (*end == 'B' || *end == 'b')
+		end++;
+	while (*end == ' ' || *end == '\t' || *end == '\n' || *end == '\r')
+		end++;
+	if (end == buf || *end || !requested) {
+		disksize = min_disksize;
+		note = " (invalid request, 6GiB floor fallback)";
+	} else if (requested < min_disksize) {
+		disksize = min_disksize;
+		note = " (raised to 6GiB floor)";
+	} else if (requested > (u64)8 * SZ_1G) {
+		disksize = (u64)8 * SZ_1G;
+		note = " (clamped to 8GiB maximum)";
+	} else {
+		disksize = requested;
+	}
 	down_write(&zram->init_lock);
 	if (init_done(zram)) {
 		pr_info("Cannot change disksize for initialized device\n");
 		err = -EBUSY;
 		goto out_unlock;
 	}
+
+	pr_info_ratelimited("zram: disksize requested %llu bytes by %s (pid %d), applying %llu bytes%s\n",
+			    requested, current->comm, current->pid,
+			    disksize, note);
 
 	disksize = PAGE_ALIGN(disksize);
 	if (!zram_meta_alloc(zram, disksize)) {
