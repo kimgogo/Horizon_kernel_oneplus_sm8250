@@ -259,13 +259,13 @@ config LZO_DECOMPRESS
 	tristate
 
 config LZ4_COMPRESS
-	tristate
+	bool
 
 config LZ4HC_COMPRESS
-	tristate
+	bool
 
 config LZ4_DECOMPRESS
-	tristate
+	bool
 
 config ZSTD_COMPRESS
 	select XXHASH
