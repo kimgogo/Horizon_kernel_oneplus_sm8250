@@ -5512,11 +5512,15 @@ static bool shrink_node(pg_data_t *pgdat, struct scan_control *sc)
 		 * making the cost model (i.e. scan:free) different from that
 		 * of LRU.
 		 */
-		/* phase2p: zero-scanned guard, MGLRU-scoped; vmpressure
-		 * reports 100 on scanned==0, which would false-trigger
-		 * Simple LMK on aging-only/empty-gen passes. Low
-		 * priority (real pressure) still reports. */
-		if (!(lru_gen_enabled() && sc->nr_scanned == nr_scanned))
+		/* phase2q: zero-scanned guard, MGLRU-scoped and
+		 * priority-scoped. vmpressure reports 100 on
+		 * scanned==0, false-triggering Simple LMK on
+		 * aging-only/empty-gen passes at shallow priority
+		 * (>3, above vmpressure critical prio). At prio<=3
+		 * let it through: classic deep-pressure last-resort
+		 * 100 must still fire so Simple LMK, not OOM, acts. */
+		if (!(lru_gen_enabled() && sc->nr_scanned == nr_scanned &&
+		      sc->priority > 3))
 			vmpressure(sc->gfp_mask, sc->target_mem_cgroup, true,
 				   sc->nr_scanned - nr_scanned,
 				   sc->nr_reclaimed - nr_reclaimed, sc->order);
