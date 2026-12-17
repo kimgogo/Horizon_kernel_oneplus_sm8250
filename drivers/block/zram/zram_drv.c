@@ -1028,6 +1028,23 @@ static ssize_t comp_algorithm_store(struct device *dev,
 		return -EBUSY;
 	}
 
+	/*
+	 * Ignore a boot-time "lz4" write while the device still carries
+	 * the configured default (lz4kd): ROM/boot scripts override the
+	 * default before disksize is written.  Fake success so such
+	 * scripts do not fail.  To select lz4 manually, first switch to
+	 * another algorithm (e.g. zstd), then write lz4.
+	 */
+	if (!strcmp(compressor, "lz4") &&
+	    strcmp(default_compressor, "lz4") &&
+	    !strcmp(zram->compressor, default_compressor)) {
+		up_write(&zram->init_lock);
+		pr_info_ratelimited("zram: ignoring lz4 write from %s (pid %d), keeping default %s\n",
+				    current->comm, current->pid,
+				    default_compressor);
+		return len;
+	}
+
 	strcpy(zram->compressor, compressor);
 	up_write(&zram->init_lock);
 	return len;
