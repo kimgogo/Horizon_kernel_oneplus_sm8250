@@ -2910,7 +2910,7 @@ static void rkx_free_async_locked(struct binder_transaction *t,
 	struct binder_work *w;
 	struct rkx_fa_work *fw;
 
-	if (t->rkx_strategy == 1 || !t->buffer ||
+	if ((t->rkx_strategy != 2 && t->rkx_strategy != 3) || !t->buffer ||
 	    t->buffer->offsets_size)
 		return;
 	list_for_each_entry(w, &node->async_todo, entry) {
@@ -2936,6 +2936,8 @@ static void rkx_free_async_locked(struct binder_transaction *t,
 		old->buffer = NULL;
 		fw->t = old;
 		INIT_WORK(&fw->work, rkx_fa_release);
+		pr_info_ratelimited("rekernel_x: free-async drop pid=%d code=%d\n",
+				    proc->pid, t->code);
 		schedule_work(&fw->work);
 		return;
 	}
@@ -2997,7 +2999,11 @@ static int binder_proc_transaction(struct binder_transaction *t,
 	}
 
 #ifdef CONFIG_REKERNEL_X_FREE_ASYNC
-	if (oneway && pending_async && proc->is_frozen && !proc->is_dead)
+	/* Upstream semantics: cgroup/JOBCTL-frozen only, bail if
+	 * binder-frozen. Gating only on proc->is_frozen was inverted
+	 * and would make Freezer cgroup freeze a no-op. */
+	if (oneway && pending_async && !proc->is_dead && !proc->is_frozen &&
+	    proc->tsk && rkx_is_frozen(proc->tsk))
 		rkx_free_async_locked(t, proc, node);
 #endif
 	if (!thread && !pending_async)
