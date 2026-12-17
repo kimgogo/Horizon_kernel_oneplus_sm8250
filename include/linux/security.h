@@ -979,6 +979,11 @@ static inline int security_task_getsid(struct task_struct *p)
 	return 0;
 }
 
+static inline void security_cred_getsecid(const struct cred *c, u32 *secid)
+{
+	*secid = 0;
+}
+
 static inline void security_task_getsecid(struct task_struct *p, u32 *secid)
 {
 	*secid = 0;
