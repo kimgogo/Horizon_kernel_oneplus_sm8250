@@ -1270,6 +1270,12 @@ int do_send_sig_info(int sig, struct siginfo *info, struct task_struct *p,
 	unsigned long flags;
 	int ret = -ESRCH;
 
+#ifdef CONFIG_REKERNEL_X
+	if ((sig == SIGKILL || sig == SIGTERM || sig == SIGABRT ||
+	     sig == SIGQUIT) && p != current && rkx_is_frozen_report(p))
+		rkx_report_signal(sig, p);
+#endif
+
 	if (lock_task_sighand(p, &flags)) {
 		ret = send_signal(sig, info, p, type);
 		unlock_task_sighand(p, &flags);
