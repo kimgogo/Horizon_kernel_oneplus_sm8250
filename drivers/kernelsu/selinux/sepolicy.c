@@ -344,7 +344,7 @@ static bool add_rule_raw(struct policydb *db, struct type_datum *src, struct typ
 				return false;
 		}
 
-#ifdef CONFIG_KSU_SUSFS
+#if defined(CONFIG_KSU_SUSFS) && LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
 		// track the allowed bits before inversion, SUSFS evades avc log
 		// spoofing based on this per type/class bitmap
 		susfs_add_sus_avd_allowed_by_type(src->value, tgt->value, cls->value, node->datum.u.data);
@@ -1036,7 +1036,7 @@ static bool add_type(struct policydb *db, const char *type_name, bool attr)
 {
 	bool ret = __add_type(db, type_name, attr);
 
-#ifdef CONFIG_KSU_SUSFS
+#if defined(CONFIG_KSU_SUSFS) && LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
 	if (ret) {
 		// let SUSFS track the new type so sus_avd/type based hiding keeps working
 		struct type_datum *type = symtab_search(&db->p_types, type_name);

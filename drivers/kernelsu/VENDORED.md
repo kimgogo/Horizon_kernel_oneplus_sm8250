@@ -24,3 +24,7 @@ Local adaptations:
 
 Stage1 config: LSM security hooks + ARM64 branch-link sucompat;
 SUSFS/KPM/BBG/NoMount/ReKernel/MEMCG off.
+
+- align stage4 deviation: SUSFS sepolicy recording hooks gated to >=5.10
+  (4.19 apply_kernelsu_rules runs under stop_machine, selinux_hide
+  consumer is >=5.10 only). Remove gate when consumer exists on 4.19.
