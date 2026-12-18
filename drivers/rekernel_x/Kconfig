@@ -1,0 +1,28 @@
+config REKERNEL_X
+	bool "ReKernel / ReKernel-X tombstone event reporting"
+	depends on NET && NETFILTER && IPV6 && ANDROID_BINDER_IPC
+	default n
+	help
+	  Report binder/signal/network events targeting frozen apps to a
+	  tombstone daemon (Freezer legacy netlink protocol and
+	  ReKernel-X generic netlink protocol "rekernel_x2").
+
+config REKERNEL_X_FREE_ASYNC
+	bool "ReKernel-X free-async outdated transaction cleanup"
+	depends on REKERNEL_X
+	default n
+	help
+	  Drop superseded oneway transactions queued for frozen apps,
+	  per free-async rule strategy: 1 = SKIP (drop nothing),
+	  2 = BY_CODE, 3 = BY_DATA.  With no matching rule the
+	  strategy defaults to BY_CODE.  The strategy is resolved at
+	  enqueue time from the new transaction's interface token.
+	  A queued transaction is dropped only when all of: same
+	  code, same flags, same sender pid, no fd/ptr offsets in
+	  either parcel, same target node ptr/cookie; BY_DATA
+	  additionally requires equal data_size and byte-identical
+	  parcel data.  Parcels over 64 KiB are never BY_DATA-dropped
+	  (counted as oversize skips, nothing dropped).  Read-only
+	  counters under /sys/module/binder/parameters/:
+	  rkx_free_async_by_code_drops, rkx_free_async_by_data_drops,
+	  rkx_free_async_by_data_oversize_skips.

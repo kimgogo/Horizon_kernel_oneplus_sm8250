@@ -197,4 +197,5 @@ obj-$(CONFIG_SENSORS_SSC)	+= sensors/
 obj-y     += data-kernel/
 
 obj-y     += oneplus/
+obj-$(CONFIG_REKERNEL_X) += rekernel_x/
 obj-$(CONFIG_KSU) += kernelsu/
