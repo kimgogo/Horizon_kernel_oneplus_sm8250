@@ -24,9 +24,13 @@
 #include <linux/personality.h>
 #include <linux/pagemap.h>
 #include <linux/syscalls.h>
+#include <linux/jump_label.h>
 #include <linux/rcupdate.h>
 #include <linux/audit.h>
 #include <linux/falloc.h>
+#ifdef CONFIG_KSU_SUSFS
+#include <linux/susfs_def.h>
+#endif
 #include <linux/fs_struct.h>
 #include <linux/ima.h>
 #include <linux/dnotify.h>
@@ -353,6 +357,13 @@ SYSCALL_DEFINE4(fallocate, int, fd, int, mode, loff_t, offset, loff_t, len)
  * We do this by temporarily clearing all FS-related capabilities and
  * switching the fsuid/fsgid around to the real ones.
  */
+#ifdef CONFIG_KSU_SUSFS_INLINE_HOOK
+extern struct static_key_true ksu_su_compat_enabled;
+extern bool __ksu_is_allow_uid_for_current(uid_t uid);
+extern int ksu_handle_faccessat(int *dfd, struct filename **filename_ptr,
+				int *mode, int *__unused_flags);
+#endif
+
 long do_faccessat(int dfd, const char __user *filename, int mode)
 {
 	const struct cred *old_cred;
@@ -404,6 +415,21 @@ long do_faccessat(int dfd, const char __user *filename, int mode)
 
 	old_cred = override_creds(override_cred);
 retry:
+#ifdef CONFIG_KSU_SUSFS_INLINE_HOOK
+	if (static_branch_likely(&ksu_su_compat_enabled)) {
+		struct filename *name = getname(filename);
+
+		if (IS_ERR(name)) {
+			res = PTR_ERR(name);
+			goto out;
+		}
+		if (!susfs_is_current_proc_no_su() &&
+		    __ksu_is_allow_uid_for_current(current_uid().val))
+			ksu_handle_faccessat(&dfd, &name, &mode, NULL);
+		/* filename_lookup() consumes name via putname() */
+		res = filename_lookup(dfd, name, lookup_flags, &path, NULL);
+	} else
+#endif
 	res = user_path_at(dfd, filename, lookup_flags, &path);
 	if (res)
 		goto out;

@@ -14,6 +14,7 @@
 #include <linux/fsnotify.h>
 #include <linux/security.h>
 #include <linux/export.h>
+#include <linux/jump_label.h>
 #include <linux/syscalls.h>
 #include <linux/pagemap.h>
 #include <linux/splice.h>
@@ -586,8 +587,17 @@ ssize_t ksys_read(unsigned int fd, char __user *buf, size_t count)
 	return ret;
 }
 
+#ifdef CONFIG_KSU_SUSFS_INLINE_HOOK
+extern struct static_key_true ksu_is_init_rc_hook_enabled;
+extern void ksu_handle_sys_read(unsigned int fd);
+#endif
+
 SYSCALL_DEFINE3(read, unsigned int, fd, char __user *, buf, size_t, count)
 {
+#ifdef CONFIG_KSU_SUSFS_INLINE_HOOK
+	if (static_branch_likely(&ksu_is_init_rc_hook_enabled))
+		ksu_handle_sys_read(fd);
+#endif
 	return ksys_read(fd, buf, count);
 }
 

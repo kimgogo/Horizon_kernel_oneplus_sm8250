@@ -73,6 +73,8 @@ static inline int user_path_dir(const char __user *name, struct path *path)
 				  LOOKUP_FOLLOW | LOOKUP_DIRECTORY, path, NULL);
 }
 
+struct filename;
+extern int filename_lookup(int, struct filename *, unsigned, struct path *, struct path *);
 extern int kern_path(const char *, unsigned, struct path *);
 
 extern struct dentry *kern_path_create(int, const char *, struct path *, unsigned int);
