@@ -35,7 +35,17 @@ static void reset_avc_cache(u32 seqno)
 
 #if defined(KSU_COMPAT_USE_SELINUX_STATE)
 static struct policydb *get_policydb(void) { return &selinux_state.ss->policydb; }
-static rwlock_t *get_policy_rwlock(void) { return &selinux_state.ss->policy_rwlock; }
+/*
+ * Never take policy_rwlock on <5.10: apply_kernelsu_rules_fn() and
+ * handle_sepolicy_fn() perform GFP_KERNEL allocations and may sleep,
+ * while every other CPU spins in read_lock(&ss->policy_rwlock) on any
+ * SELinux check. Holding the write spinlock across that work deadlocks
+ * / watchdog-bites during PID 1 second_stage execve (observed as
+ * early CrashDump on kebab/Havoc-OS 11, old stage1 1e9060e0).
+ * Returning NULL selects the classic stop_machine() path in both
+ * callers instead. Necessary 4.19 adaptation, not a dirty patch.
+ */
+static rwlock_t *get_policy_rwlock(void) { return NULL; }
 static u32 get_latest_granting_inc(void)
 {
 	selinux_state.ss->latest_granting++;
@@ -208,6 +218,16 @@ out_unlock:
 	mutex_unlock(&selinux_state.policy_mutex);
 #else
 
+#ifdef KSU_COMPAT_USE_SELINUX_STATE
+	if (!selinux_state.ss || !selinux_state.initialized ||
+	    !selinux_state.ss->policydb.p_types.nprim ||
+	    !selinux_state.ss->policydb.type_attr_map_array ||
+	    !selinux_state.ss->policydb.type_val_to_struct_array ||
+	    !selinux_state.ss->policydb.sym_val_to_name[SYM_TYPES]) {
+		pr_err("apply_kernelsu_rules: policy not loaded yet, skipping\n");
+		return;
+	}
+#endif
 	db = get_policydb();
 
 	rwlock_t *lock = get_policy_rwlock();
@@ -709,6 +729,17 @@ int handle_sepolicy(void __user *user_data, u64 data_len)
 	ctx.ctx_payload = (void *)payload;
 	ctx.ctx_data_len = (u64)data_len;
 
+#ifdef KSU_COMPAT_USE_SELINUX_STATE
+	if (!selinux_state.ss || !selinux_state.initialized ||
+	    !selinux_state.ss->policydb.p_types.nprim ||
+	    !selinux_state.ss->policydb.type_attr_map_array ||
+	    !selinux_state.ss->policydb.type_val_to_struct_array ||
+	    !selinux_state.ss->policydb.sym_val_to_name[SYM_TYPES]) {
+		pr_err("handle_sepolicy: policy not loaded yet\n");
+		ret = -EINVAL;
+		goto out_free;
+	}
+#endif
 	// HACK: lock is held with preempt enabled!
 	rwlock_t *lock = get_policy_rwlock();
 	if (!lock)
