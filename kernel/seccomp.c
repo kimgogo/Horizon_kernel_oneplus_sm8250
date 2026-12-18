@@ -798,6 +798,14 @@ int __secure_computing(const struct seccomp_data *sd)
 		__secure_computing_strict(this_syscall);  /* may call do_exit */
 		return 0;
 	case SECCOMP_MODE_FILTER:
+#ifdef CONFIG_KSU
+		/* Narrow manager reboot-magic hole, see supercall.c. */
+		{
+			extern bool ksu_seccomp_allow_manager_reboot(int);
+			if (unlikely(ksu_seccomp_allow_manager_reboot(this_syscall)))
+				return 0;
+		}
+#endif
 		return __seccomp_filter(this_syscall, sd, false);
 	/* Surviving SECCOMP_RET_KILL_* must be proactively impossible. */
 	case SECCOMP_MODE_DEAD:

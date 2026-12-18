@@ -418,7 +418,7 @@ static int do_get_wrapper_fd(void __user *arg) {
 
 // Get task mark status
 // Returns: 1 if marked, 0 if not marked, -ESRCH if task not found
-/* BRICKPORT: on this one we return 1 if seccomp is disabled and 0 if enabled */
+/* Mark = TIF_KSU_MANAGED (manager / root-allowed / su session), not seccomp state. */
 static int ksu_get_task_mark(pid_t pid)
 {
 	struct task_struct *task;
@@ -431,7 +431,7 @@ static int ksu_get_task_mark(pid_t pid)
 		return ret;	
 	}
 
-	ret = !task->seccomp.mode;
+	ret = test_tsk_thread_flag(task, TIF_KSU_MANAGED);
 	rcu_read_unlock();
 
 	return ret;
@@ -449,8 +449,6 @@ static int do_manage_mark(void __user *arg)
 
 	switch (cmd.operation) {
 		case KSU_MARK_GET: {
-			// on this one, we return seccomp status of a pid instead
-			// at the very least we have partial featureset
 			ret = ksu_get_task_mark(cmd.pid);
 			if (ret < 0) {
 			    pr_err("manage_mark: get failed for pid %d: %d\n", cmd.pid, ret);

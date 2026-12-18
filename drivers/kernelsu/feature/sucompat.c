@@ -436,53 +436,11 @@ static __always_inline bool is_su_allowed(const void **ptr_to_check)
 #endif // KSU_CAN_USE_JUMP_LABEL
 #endif
 
-	// put ret hot on insn pipeline
-	if (likely(ksu_is_seccomp_enabled()))
-		return false;
-
-	// pass through tagged task from setuid hook
-	if (test_thread_flag(TIF_KSU_MANAGED))
-		goto check_ptr;
-
-#ifdef CONFIG_KSU_ENABLE_FULL_UID_CHECKS
+	// Authorization is always rechecked by uid; seccomp state and the
+	// managed mark are not credentials.
 	if (!ksu_is_allow_uid_for_current(current_uid().val))
 		return false;
-	goto check_ptr;
-#else /* ! CONFIG_KSU_ENABLE_FULL_UID_CHECKS */
-	// so if its root but not ksu domain, deny, see __ksu_is_allow_uid_for_current
-	uid_t uid = current_uid().val;
-	if (!!uid)
-		goto uid_check;
 
-	if (!is_ksu_domain())
-		return false;
-	goto check_ptr;
-
-uid_check:
-#ifdef CONFIG_KSU_SHELL_HAS_SU_ALWAYS
-	/**
-	 * NOTE: if shell always has su anyway, and full uid checks are disabled, 
-	 * we can skip all these checks. this goto is for explicitness / code style
-	 */
-	 goto check_ptr;
-	 __builtin_unreachable();
-#else /* default behavior */
-	/**
-	 * NOTE: shell has its seccomp disabled, so we only need
-	 * to check for this thing. short-circuit if not shell! 
-	 * as we allow apps on setuid lsm by disabling seccomp
-	 */
-	if (likely(uid != 2000))
-		goto check_ptr;
-
-	/**
-	 * use our noinline copy. only shell falls through this. nbd that
-	 * it opens up a stack frame. having small code around here is worth
-	 */
-	if (!__ksu_is_allow_uid_copy(uid))
-		return false;
-#endif /* default behavior */
-#endif /* ! CONFIG_KSU_ENABLE_FULL_UID_CHECKS */
 check_ptr:
 	assume(!!ptr_to_check);
 	if (unlikely(!ptr_to_check))

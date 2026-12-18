@@ -164,9 +164,6 @@ envp_count_done:
 
 static noinline void do_ksu_adb_root_execve(void **restrict filename_kernel, const char __user **filename_user, void ***restrict envp_in)
 {
-	if (likely(ksu_is_seccomp_enabled()))
-		return;
-
 	uid_t uid = current_euid().val;
 	if (uid != 0 && uid != 2000)
         	return;
