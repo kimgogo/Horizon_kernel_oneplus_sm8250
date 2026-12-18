@@ -71,6 +71,7 @@
 #include <linux/security.h>
 #include <linux/spinlock.h>
 #include <linux/ratelimit.h>
+#include <linux/rekernel_x.h>
 
 #include <uapi/linux/android/binder.h>
 #include <uapi/linux/sched/types.h>
@@ -3064,6 +3065,199 @@ static int binder_fixup_parent(struct list_head *pf_head,
 	return binder_add_fixup(pf_head, buffer_offset, bp->buffer, 0);
 }
 
+
+#ifdef CONFIG_REKERNEL_X_FREE_ASYNC
+/*
+ * Free-async: drop the first superseded oneway transaction queued
+ * in node->async_todo for a strictly-frozen target.  The strategy
+ * is resolved at enqueue time from the new transaction's interface
+ * token (no per-transaction strategy field is stored):
+ *   SKIP (1)    drop nothing
+ *   BY_CODE (2) same code/flags/sender pid, offsets_size == 0 in
+ *               both parcels, same target node ptr/cookie
+ *   BY_DATA (3) BY_CODE criteria plus equal data_size and
+ *               byte-identical parcel data; parcels over 64 KiB
+ *               are never dropped (oversize skip, counted)
+ * Parcel bytes are read back from the target alloc pages with
+ * binder_alloc_copy_from_buffer(); both buffers are still
+ * kernel-owned (allow_user_free == 0) because neither has been
+ * delivered.  Comparison is against the bytes as queued; a target
+ * scribbling its own mmap can only make BY_DATA not match.
+ *
+ * Release accounting (4.19 semantics): the dropped transaction was
+ * counted in proc->outstanding_txns at its own enqueue;
+ * binder_free_transaction() decrements it exactly once, so the
+ * drop path must not decrement it again.
+ *
+ * Read-only counters:
+ *   /sys/module/binder/parameters/rkx_free_async_by_code_drops
+ *   /sys/module/binder/parameters/rkx_free_async_by_data_drops
+ *   /sys/module/binder/parameters/rkx_free_async_by_data_oversize_skips
+ */
+#define RKX_FA_BY_DATA_MAX	(64 * 1024)
+#define RKX_FA_CMP_CHUNK	512
+
+struct rkx_fa_work {
+	struct work_struct work;
+	struct binder_proc *proc;
+	struct binder_buffer *buffer;
+	struct binder_transaction *t;
+};
+
+static void rkx_fa_release(struct work_struct *work)
+{
+	struct rkx_fa_work *fw = container_of(work, struct rkx_fa_work, work);
+
+	binder_transaction_buffer_release(fw->proc, fw->buffer, 0, false);
+	binder_alloc_free_buf(&fw->proc->alloc, fw->buffer);
+	/* decrements outstanding_txns once; do not decrement again */
+	binder_free_transaction(fw->t);
+	binder_proc_dec_tmpref(fw->proc);
+	kfree(fw);
+}
+
+static atomic_long_t rkx_fa_by_code_drops = ATOMIC_LONG_INIT(0);
+static atomic_long_t rkx_fa_by_data_drops = ATOMIC_LONG_INIT(0);
+static atomic_long_t rkx_fa_by_data_oversize_skips = ATOMIC_LONG_INIT(0);
+
+#define RKX_FA_COUNTER_PARAM(name, var)					\
+	static int name##_get(char *buf, const struct kernel_param *kp)	\
+	{								\
+		return sprintf(buf, "%ld\n", atomic_long_read(&var));	\
+	}								\
+	static const struct kernel_param_ops name##_ops = {		\
+		.get = name##_get,					\
+	};								\
+	module_param_cb(name, &name##_ops, NULL, 0444)
+
+RKX_FA_COUNTER_PARAM(rkx_free_async_by_code_drops, rkx_fa_by_code_drops);
+RKX_FA_COUNTER_PARAM(rkx_free_async_by_data_drops, rkx_fa_by_data_drops);
+RKX_FA_COUNTER_PARAM(rkx_free_async_by_data_oversize_skips,
+		     rkx_fa_by_data_oversize_skips);
+
+/* Interface token at parcel offset 16, UTF-16LE, as in the report path. */
+static void rkx_fa_rpc_name(struct binder_proc *proc,
+			    struct binder_buffer *buffer, char *rpc,
+			    size_t rpc_size)
+{
+	char parcel[140];
+	size_t n = min_t(size_t, buffer->data_size, sizeof(parcel));
+	size_t i, j = 0;
+
+	rpc[0] = '\0';
+	if (!n)
+		return;
+	binder_alloc_copy_from_buffer(&proc->alloc, parcel, buffer, 0, n);
+	for (i = 16; i + 1 < n && j < rpc_size - 1; i += 2) {
+		char c = parcel[i];
+
+		if (!c)
+			break;
+		if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+		    (c >= '0' && c <= '9') || c == '.' || c == '_' ||
+		    c == '/' || c == '$' || c == '-')
+			rpc[j++] = c;
+		else
+			break;
+	}
+	rpc[j] = '\0';
+}
+
+static bool rkx_fa_data_equal(struct binder_proc *proc,
+			      struct binder_buffer *a,
+			      struct binder_buffer *b)
+{
+	char bufa[RKX_FA_CMP_CHUNK];
+	char bufb[RKX_FA_CMP_CHUNK];
+	size_t off = 0;
+
+	/* caller checked data_size equality and the 64 KiB cap */
+	while (off < a->data_size) {
+		size_t chunk = min_t(size_t, a->data_size - off,
+				     RKX_FA_CMP_CHUNK);
+
+		binder_alloc_copy_from_buffer(&proc->alloc, bufa, a, off,
+					      chunk);
+		binder_alloc_copy_from_buffer(&proc->alloc, bufb, b, off,
+					      chunk);
+		if (memcmp(bufa, bufb, chunk))
+			return false;
+		off += chunk;
+	}
+	return true;
+}
+
+/* Called with node lock + proc inner lock held. */
+static void rkx_free_async_locked(struct binder_transaction *t,
+				  struct binder_proc *proc,
+				  struct binder_node *node)
+{
+	struct binder_work *w;
+	struct rkx_fa_work *fw;
+	char rpc[140];
+	int strategy;
+
+	if (!t->buffer || t->buffer->offsets_size ||
+	    t->buffer->allow_user_free)
+		return;
+	rkx_fa_rpc_name(proc, t->buffer, rpc, sizeof(rpc));
+	strategy = rkx_free_async_strategy(rpc, t->code);
+	if (strategy == RKX_FREE_ASYNC_SKIP)
+		return;
+	if (strategy != RKX_FREE_ASYNC_BY_CODE &&
+	    strategy != RKX_FREE_ASYNC_BY_DATA)
+		return;
+	if (strategy == RKX_FREE_ASYNC_BY_DATA &&
+	    t->buffer->data_size > RKX_FA_BY_DATA_MAX) {
+		/* over the cap: drop nothing, but make it visible */
+		pr_info_ratelimited("rekernel_x: free-async BY_DATA oversize skip (no drop) pid=%d code=%d data_size=%zu oversize_skips=%ld\n",
+				    proc->pid, t->code, t->buffer->data_size,
+				    atomic_long_inc_return(&rkx_fa_by_data_oversize_skips));
+		return;
+	}
+	list_for_each_entry(w, &node->async_todo, entry) {
+		struct binder_transaction *old =
+			container_of(w, struct binder_transaction, work);
+
+		if (w->type != BINDER_WORK_TRANSACTION || !old->buffer ||
+		    !(old->flags & TF_ONE_WAY) || old->code != t->code ||
+		    old->flags != t->flags ||
+		    old->buffer->pid != t->buffer->pid ||
+		    old->buffer->offsets_size ||
+		    old->buffer->allow_user_free ||
+		    !old->buffer->target_node ||
+		    old->buffer->target_node->ptr != node->ptr ||
+		    old->buffer->target_node->cookie != node->cookie)
+			continue;
+		if (strategy == RKX_FREE_ASYNC_BY_DATA &&
+		    (old->buffer->data_size != t->buffer->data_size ||
+		     !rkx_fa_data_equal(proc, old->buffer, t->buffer)))
+			continue;
+		fw = kmalloc(sizeof(*fw), GFP_ATOMIC);
+		if (!fw)
+			return;
+		list_del(&w->entry);
+		proc->tmp_ref++;
+		fw->proc = proc;
+		fw->buffer = old->buffer;
+		old->buffer->transaction = NULL;
+		old->buffer = NULL;
+		fw->t = old;
+		INIT_WORK(&fw->work, rkx_fa_release);
+		if (strategy == RKX_FREE_ASYNC_BY_DATA)
+			pr_info_ratelimited("rekernel_x: free-async BY_DATA drop pid=%d code=%d by_data_drops=%ld\n",
+					    proc->pid, t->code,
+					    atomic_long_inc_return(&rkx_fa_by_data_drops));
+		else
+			pr_info_ratelimited("rekernel_x: free-async BY_CODE drop pid=%d code=%d by_code_drops=%ld\n",
+					    proc->pid, t->code,
+					    atomic_long_inc_return(&rkx_fa_by_code_drops));
+		schedule_work(&fw->work);
+		return;
+	}
+}
+#endif
+
 /**
  * binder_proc_transaction() - sends a transaction to a process and wakes it up
  * @t:		transaction to send
@@ -3534,8 +3728,6 @@ static void binder_transaction(struct binder_proc *proc,
 				rkx_report_binder(RKX_BINDER_TRANSACTION, 1,
 					proc->pid, fuid, target_proc->pid,
 					tuid, tr->code, rpc);
-				t->rkx_strategy =
-					rkx_free_async_strategy(rpc, tr->code);
 				if (binder_alloc_get_free_async_space(&target_proc->alloc) <
 				    3 * (tr->data_size + sizeof(struct binder_buffer)) ||
 				    binder_alloc_get_free_async_space(&target_proc->alloc) < (1 << 17))
