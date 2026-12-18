@@ -179,45 +179,7 @@ int ksu_handle_execveat(int *fd, struct filename **filename_ptr, void *argv,
                         flags);
 }
 
-int ksu_handle_faccessat(int *dfd, struct filename **filename, int *mode,
-             int *__unused_flags)
-{
-    if (unlikely(IS_ERR(*filename) || (*filename)->name == NULL))
-        return 0;
-
-    if (likely(memcmp((*filename)->name, su_path, sizeof(su_path))))
-        return 0;
-
-    if (current_chrooted())
-    {
-        pr_err("ksu_handle_faccessat: su found but NOT allowed! Because current process is running in chrooted environment\n");
-        return 0;
-    }
-
-    pr_info("ksu_handle_faccessat: su->sh!\n");
-    memcpy((void *)((*filename)->name), sh_path, sizeof(sh_path));
-    return 0;
-}
-
-int ksu_handle_stat(int *dfd, struct filename **filename, int *flags) {
-    if (unlikely(IS_ERR(*filename) || (*filename)->name == NULL))
-        return 0;
-
-    if (likely(memcmp((*filename)->name, su_path, sizeof(su_path))))
-        return 0;
-
-    if (current_chrooted())
-    {
-        pr_err("ksu_handle_stat: su found but NOT allowed! Because current process is running in chrooted environment\n");
-        return 0;
-    }
-
-    pr_info("ksu_handle_stat: su->sh!\n");
-    memcpy((void *)((*filename)->name), sh_path, sizeof(sh_path));
-    return 0;
-}
-
-#else
+#endif /* CONFIG_KSU_SUSFS: execveat hooks only; faccessat/stat manual hooks below use the user-pointer signature matching fs/open.c and fs/stat.c call sites */
 __attribute__((hot)) static __always_inline bool __is_su_allowed(const void **ptr_to_check)
 {
     if (!ksu_su_compat_enabled)
@@ -294,6 +256,7 @@ int ksu_handle_stat(int *dfd, const char __user **filename_user, int *flags)
     return 0;
 }
 
+#ifndef CONFIG_KSU_SUSFS
 int ksu_handle_execve_sucompat(int *fd, const char __user **filename_user, void *argv, void *__never_use_envp,
                                int *__never_use_flags)
 {
