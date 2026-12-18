@@ -515,9 +515,9 @@ void __init ksu_extension_init(void)
 void __init ksu_extension_register_all(void)
 {
     /*
-     * KPM is only built on 5.10+; on older kernels its headers and
-     * unity-included sources are not compiled at all, so no handler
-     * exists and userspace sees it as unsupported. CPU spoof is built
+     * KPM is built when CONFIG_KPM=y (align stage8: also on 4.19);
+     * otherwise no handler exists and userspace sees it as
+     * unsupported. CPU spoof is built
      * on every supported kernel (3.4+).
      */
 #ifdef KSU_CAN_USE_KPM

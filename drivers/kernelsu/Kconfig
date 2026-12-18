@@ -133,8 +133,9 @@ config KPM
       Enabling this option will activate the KPM feature of SukiSU.
       This option is suitable for scenarios where you need to force KPM to be enabled.
       but it may affect system stability.
-      KPM is only built on Linux 5.10 and newer. On older kernels this
-      option is ignored and all KPM code is compiled out.
+      Upstream builds KPM only on Linux 5.10+; this tree also builds
+      it on 4.19 when explicitly enabled (align stage8 deviation).
+      Requires the KernelPatch host (kpimg) injected into the image.
     select KALLSYMS
     select KALLSYMS_ALL
 

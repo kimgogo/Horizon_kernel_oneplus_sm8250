@@ -352,13 +352,13 @@ struct ksu_static_key_true_false { struct static_key key; };
 #endif
 
 /*
- * KPM (extension/kpm) relies on kernel interfaces that are only supported
- * on 5.10+. Compile its call sites out entirely below that, regardless of
- * CONFIG_KPM, so 3.x/4.x/5.4 trees never pull in its headers, code or
- * runtime hooks. CPU spoof is not gated: cpu_spoof.c selects the kernel
- * ABI it needs per version and works back to 3.4.
+ * KPM (extension/kpm): upstream gates this to 5.10+. Local deviation
+ * (align stage8, recorded in VENDORED.md): the bridge code already
+ * carries pre-5.0 compat branches and only needs the KP host injected
+ * into the image, so build it whenever CONFIG_KPM is explicitly on,
+ * including 4.19. With CONFIG_KPM off nothing is pulled in.
  */
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
+#ifdef CONFIG_KPM
 #define KSU_CAN_USE_KPM
 #endif
 
