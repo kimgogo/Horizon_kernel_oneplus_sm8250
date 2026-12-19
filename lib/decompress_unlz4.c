@@ -10,7 +10,13 @@
 
 #ifdef STATIC
 #define PREBOOT
-#include "lz4/lz4_decompress.c"
+#define LZ4_FREESTANDING 1
+#define LZ4_memcpy __builtin_memcpy
+#define LZ4_memset __builtin_memset
+#define LZ4_memmove __builtin_memmove
+#define LZ4_FORCE_NOINLINE static __attribute__((__noinline__))
+#define LZ4_FAST_DEC_LOOP 0
+#include "lz4/lz4.c"
 #else
 #include <linux/decompress/unlz4.h>
 #endif
@@ -160,7 +166,7 @@ STATIC inline int INIT unlz4(u8 *input, long in_len,
 		} else
 			dest_len = out_len;
 
-		ret = LZ4_decompress_fast(inp, outp, dest_len);
+		ret = LZ4_decompress_safe(inp, outp, chunksize, dest_len);
 		chunksize = ret;
 #else
 		dest_len = uncomp_chunksize;

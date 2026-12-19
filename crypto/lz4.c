@@ -71,7 +71,7 @@ static int __lz4_compress_crypto(const u8 *src, unsigned int slen,
 	if (slen > LZ4_MAX_INPUT_SIZE || *dlen > INT_MAX)
 		return -EINVAL;
 
-	out_len = LZ4_compress_default(src, dst, slen, *dlen, ctx);
+	out_len = LZ4_compress_fast_extState(ctx, src, dst, slen, *dlen, 1);
 	if (!out_len)
 		return -ENOSPC;
 
