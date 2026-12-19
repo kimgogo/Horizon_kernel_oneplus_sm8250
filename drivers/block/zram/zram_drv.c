@@ -1028,6 +1028,20 @@ static ssize_t comp_algorithm_store(struct device *dev,
 		return -EBUSY;
 	}
 
+	/*
+	 * Fixed policy on this device: lz4 only (the configured
+	 * default).  Reject any other algorithm honestly instead of
+	 * silently ignoring the write; writes of any other
+	 * algorithm get -EINVAL and the default stays in effect.
+	 */
+	if (strcmp(compressor, default_compressor)) {
+		up_write(&zram->init_lock);
+		pr_info_ratelimited("zram: rejecting algorithm %s from %s (pid %d), policy is %s only\n",
+				    compressor, current->comm, current->pid,
+				    default_compressor);
+		return -EINVAL;
+	}
+
 	strcpy(zram->compressor, compressor);
 	up_write(&zram->init_lock);
 	return len;
@@ -1841,21 +1855,47 @@ static void zram_reset_device(struct zram *zram)
 static ssize_t disksize_store(struct device *dev,
 		struct device_attribute *attr, const char *buf, size_t len)
 {
-	u64 disksize;
+	u64 disksize, requested;
 	struct zcomp *comp;
 	struct zram *zram = dev_to_zram(dev);
+	const u64 policy_disksize = (u64)4 * SZ_1G;
+	char *end;
 	int err;
 
-	disksize = (u64)4096 * SZ_1M;
-	if (!disksize)
+	/*
+	 * Fixed policy on this device: 4GiB only.  Parse the request
+	 * strictly and reject anything else honestly (-EINVAL)
+	 * instead of clamping or silently substituting a size; the
+	 * ROM's first 4GiB request initialises the device, later
+	 * requests fail on the init_done check below.
+	 */
+	requested = memparse(buf, &end);
+	if (*end == 'B' || *end == 'b')
+		end++;
+	while (*end == ' ' || *end == '\t' || *end == '\n' || *end == '\r')
+		end++;
+	if (end == buf || *end || requested != policy_disksize) {
+		pr_info_ratelimited("zram: rejecting disksize request %llu bytes from %s (pid %d), policy is %llu bytes only\n",
+				    requested, current->comm, current->pid,
+				    policy_disksize);
 		return -EINVAL;
-
+	}
+	disksize = policy_disksize;
 	down_write(&zram->init_lock);
+	if (zram->claim) {
+		pr_info("Cannot change disksize for claimed device\n");
+		err = -EBUSY;
+		goto out_unlock;
+	}
 	if (init_done(zram)) {
 		pr_info("Cannot change disksize for initialized device\n");
 		err = -EBUSY;
 		goto out_unlock;
 	}
+
+	pr_info_ratelimited("zram: disksize requested %llu bytes by %s (pid %d), applying %llu bytes\n",
+			    requested, current->comm, current->pid,
+			    disksize);
 
 	disksize = PAGE_ALIGN(disksize);
 	if (!zram_meta_alloc(zram, disksize)) {
@@ -1903,6 +1943,21 @@ static ssize_t reset_store(struct device *dev,
 		return -EINVAL;
 
 	zram = dev_to_zram(dev);
+
+	/*
+	 * Fixed policy: an initialised device (4GiB/lz4) cannot be
+	 * reset for reconfiguration.  Reject honestly; ROM boot
+	 * scripts attempting reset + smaller disksize get -EBUSY
+	 * and the policy configuration stays in effect.
+	 */
+	down_write(&zram->init_lock);
+	if (init_done(zram)) {
+		up_write(&zram->init_lock);
+		pr_info_ratelimited("zram: rejecting reset from %s (pid %d), policy configuration is fixed\n",
+				    current->comm, current->pid);
+		return -EBUSY;
+	}
+	up_write(&zram->init_lock);
 	bdev = bdget_disk(zram->disk, 0);
 	if (!bdev)
 		return -ENOMEM;
@@ -1921,6 +1976,26 @@ static ssize_t reset_store(struct device *dev,
 
 	/* Make sure all the pending I/O are finished */
 	fsync_bdev(bdev);
+
+	/*
+	 * Re-check under init_lock after claiming the device:
+	 * disksize_store refuses to initialise a claimed device,
+	 * so an initialised device cannot slip in between the
+	 * first check and the reset.
+	 */
+	down_write(&zram->init_lock);
+	if (init_done(zram)) {
+		up_write(&zram->init_lock);
+		mutex_lock(&bdev->bd_mutex);
+		zram->claim = false;
+		mutex_unlock(&bdev->bd_mutex);
+		bdput(bdev);
+		pr_info_ratelimited("zram: rejecting reset from %s (pid %d), policy configuration is fixed\n",
+				    current->comm, current->pid);
+		return -EBUSY;
+	}
+	up_write(&zram->init_lock);
+
 	zram_reset_device(zram);
 	revalidate_disk(zram->disk);
 	bdput(bdev);
@@ -2137,6 +2212,7 @@ static int zram_remove(struct zram *zram)
 
 	/* Make sure all the pending I/O are finished */
 	fsync_bdev(bdev);
+
 	zram_reset_device(zram);
 	bdput(bdev);
 
