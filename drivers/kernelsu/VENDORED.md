@@ -37,3 +37,9 @@ SUSFS/KPM/BBG/NoMount/ReKernel/MEMCG off.
   accepted by David), kpimg built with Arm GNU Toolchain
   12.2.Rel1 aarch64-none-elf, injected with kptools from same tree.
   Remove deviation if upstream enables KPM below 5.10.
+
+KP host reproduction record (align cleanup):
+- kpimg sha256 00190b96012afd8882c6b110fbda634a53384ffc7489cbcec4552ba347e3a220 (294384B), empty superkey/root_key, zero embedded .kpm. Contains __TIME__, not byte-reproducible; hash is per-package record.
+- kptools sha256 d361b3d7ab93c13307c8b5f95c157c144d093e97c634f0175b83c8c82176aadf. Inject: kptools -p -i Image -k kpimg -o oImage; verify round-trip restore byte-identical.
+- Local kpimg fixes in kpimg-patches/: restore_map.patch sha256 6b19e473dbceb093fb971fcd50c5d20be11b9cd6ca28eafab1cb3658ffd1da84 (cross-page restore wrote read-only page); alias-disable.patch sha256 a02e45a21f5a7a8031b373ebe43d83ba6fe3e5e92f775d70534a2e5739ab796e (alias PTE change without TLBI corrupted copy_process on 4.19). Remove when upstream merges equivalents. Upstream kpimg without these CrashDumps on this device.
+- Host-ready does not mean .kpm safe to load; loading needs separate approval.
