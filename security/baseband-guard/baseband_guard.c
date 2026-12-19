@@ -101,13 +101,13 @@ static void bbg_log_deny_detail(const char *why, struct file *file, struct inode
 		bbg_get_cmdline(cmdbuf, CMD_BUFLEN);
 
 	if (cmd_opt) {
-		pr_info(
+		pr_debug(
 			"baseband_guard: deny %s cmd=0x%x dev=%u:%u path=%s pid=%d comm=%s argv=\"%s\"\n",
 			why, cmd_opt, MAJOR(dev), MINOR(dev),
 			path ? path : "?", current->pid, current->comm,
 			cmdbuf ? cmdbuf : "?");
 	} else {
-		pr_info(
+		pr_debug(
 			"baseband_guard: deny %s dev=%u:%u path=%s pid=%d comm=%s argv=\"%s\"\n",
 			why, MAJOR(dev), MINOR(dev),
 			path ? path : "?", current->pid, current->comm,
@@ -245,8 +245,6 @@ static struct security_hook_list bb_hooks[] = {
 static int __init bbg_init(void)
 {
 	security_add_hooks_compat(bb_hooks, ARRAY_SIZE(bb_hooks)); // init lsm hooks and print version notice
-	pr_info("baseband_guard power by https://t.me/qdykernel\n");
-	pr_info("baseband_guard repo: %s", __stringify(BBG_REPO));
 	pr_info("baseband_guard version: %s", __stringify(BBG_VERSION));
 	return 0;
 }

@@ -148,7 +148,7 @@ static __always_inline long ksu_copy_from_user_nofault(void *dst, const void __u
 
 	/**
 	 * normally theres an access_ok check here
-	 * but for what we use it, it will always be true. 
+	 * but for what we use it, it will always be true.
 	 * we skip it.
 	 */
 	pagefault_disable();
@@ -353,7 +353,7 @@ struct ksu_static_key_true_false { struct static_key key; };
 
 /*
  * KPM (extension/kpm): upstream gates this to 5.10+. Local deviation
- * (align stage8, recorded in VENDORED.md): the bridge code already
+ * (recorded in VENDORED.md): the bridge code already
  * carries pre-5.0 compat branches and only needs the KP host injected
  * into the image, so build it whenever CONFIG_KPM is explicitly on,
  * including 4.19. With CONFIG_KPM off nothing is pulled in.
@@ -560,8 +560,8 @@ __weak unsigned long vm_mmap(struct file *file, unsigned long addr, unsigned lon
 
 #if LINUX_VERSION_CODE < KERNEL_VERSION (3, 9, 0)
 static inline int __must_check ksu_kref_get_unless_zero(struct kref *kref)
-{ 
-	return atomic_add_unless(&kref->refcount, 1, 0); 
+{
+	return atomic_add_unless(&kref->refcount, 1, 0);
 }
 #define kref_get_unless_zero ksu_kref_get_unless_zero
 #endif // < 3.9

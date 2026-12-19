@@ -9,8 +9,6 @@ CFLAGS_ksu.o += -I$(objtree)/security/selinux
 KDIR := $(KDIR)
 MDIR := $(realpath $(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
 
-$(info -- KDIR: $(KDIR))
-$(info -- MDIR: $(MDIR))
 
 # Vendored from SukiSU-Nova builtin-new commit
 # 5a3ec4145059ed2c4f22c70a16a28a616e104c33 (2026-11-16), fetched 2026-12-18.
@@ -37,22 +35,15 @@ endif
 else
 KERNEL_TYPE := GKI 2.0
 endif
-$(info -- KERNEL_VERSION: $(KERNEL_VERSION))
-$(info -- KERNEL_TYPE: $(KERNEL_TYPE))
 
 ifeq ($(CONFIG_KSU_SUSFS), y)
-$(info -- SukiSU-Nova: using SUSFS_INLINE_HOOK)
 else ifeq ($(CONFIG_KSU_HACK_ARM64_BRANCH_LINK), y)
-$(info -- SukiSU-Nova: using ARM64_BRANCH_LINK)
 else ifeq ($(CONFIG_KSU_TAMPER_SYSCALL_TABLE), y)
-$(info -- SukiSU-Nova: using TAMPER_SYSCALL_TABLE)
 else ifeq ($(CONFIG_KSU_KPROBES_KSUD), y)
-$(info -- SukiSU-Nova: using KPROBES_KSUD)
 else
-$(info -- SukiSU-Nova: using Unknown)
 endif
 
-# KPM built whenever CONFIG_KPM=y (align stage8 deviation: upstream
+# KPM built whenever CONFIG_KPM=y (Local deviation: upstream
 # 5.10+ gate removed, see KSU_CAN_USE_KPM in kernel_compat.h).
 ifeq ($(CONFIG_KPM), y)
 $(info -- KPM is enabled)
@@ -67,9 +58,6 @@ KSU_PACKAGE_NAME := com.sukisu.nova
 KSU_EXPECTED_SIZE := 0x35c
 KSU_EXPECTED_HASH := 947ae944f3de4ed4c21a7e4f7953ecf351bfa2b36239da37a34111ad29993eef
 
-$(info -- KernelSU Manager package name: $(KSU_PACKAGE_NAME))
-$(info -- KernelSU Manager signature size: $(KSU_EXPECTED_SIZE))
-$(info -- KernelSU Manager signature hash: $(KSU_EXPECTED_HASH))
 
 CFLAGS_ksu.o += -DKSU_PACKAGE_NAME=\"$(KSU_PACKAGE_NAME)\"
 CFLAGS_ksu.o += -DEXPECTED_SIZE=$(KSU_EXPECTED_SIZE)
@@ -85,7 +73,6 @@ endif
 
 # UL, look for iterate_dir on ‎fs/readdir.c
 ifeq ($(shell grep -q "^int iterate_dir" $(srctree)/fs/readdir.c 2>/dev/null; echo $$?),0)
-$(info -- KernelSU/compat: iterate_dir found!)
 CFLAGS_ksu.o += -DKSU_HAS_ITERATE_DIR
 endif
 
@@ -100,19 +87,16 @@ endif
 
 # branch link hook vfs_statx, this newer version uses struct filename
 ifeq ($(shell grep "int vfs_statx" $(srctree)/fs/stat.c 2>/dev/null | grep -q "struct filename" 2>/dev/null; echo $$?),0)
-# $(info -- KernelSU/compat: vfs_statx has struct filename argument!)
 CFLAGS_ksu.o += -DKSU_HAS_VFS_STATX2
 endif
 
 # branch link hook, do_faccessat
 ifeq ($(shell grep "long do_faccessat" $(srctree)/fs/open.c 2>/dev/null | grep -q "flags" 2>/dev/null; echo $$?),0)
-# $(info -- KernelSU/compat: do_faccessat has flags argument!)
 CFLAGS_ksu.o += -DKSU_HAS_FACCESSAT2
 endif
 
 # UL, look for read_iter on f_op struct
 ifeq ($(shell grep -q "read_iter" $(srctree)/include/linux/fs.h 2>/dev/null; echo $$?),0)
-$(info -- KernelSU/compat: f_op->read_iter found!)
 CFLAGS_ksu.o += -DKSU_HAS_FOP_READ_ITER
 endif
 
@@ -167,7 +151,6 @@ CFLAGS_ksu.o += $(call cc-option, -std=gnu23)
 CFLAGS_ksu.o += $(call cc-option, -std=gnu2y)
 
 #ifeq ($(shell $(CC) -v 2>&1 | grep -q 'clang'; echo $$?),0)
-# $(info -- KernelSU/CC: clang!)
 #endif
 
 # always inline atomics
@@ -208,11 +191,8 @@ endif # CONFIG_KSU_DEBUG
 ## For susfs stuff ##
 ifeq ($(shell test -e $(srctree)/fs/susfs.c; echo $$?),0)
 $(eval SUSFS_VERSION=$(shell cat $(srctree)/include/linux/susfs.h | grep -E '^#define SUSFS_VERSION' | cut -d' ' -f3 | sed 's/"//g'))
-$(info )
 $(info -- SUSFS_VERSION: $(SUSFS_VERSION))
 else
-$(info -- You have not integrated susfs in your kernel yet.)
-$(info -- Read: https://gitlab.com/simonpunk/susfs4ksu)
 ifeq ($(CONFIG_KSU_SUSFS),y)
 $(warning -- CONFIG_KSU_SUSFS is enabled but $(srctree)/fs/susfs.c does not exist, build will fail)
 endif

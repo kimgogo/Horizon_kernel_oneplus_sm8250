@@ -1,4 +1,4 @@
-# Vendored NoMount kernel part (phase3 align stage5)
+# Vendored NoMount kernel part
 
 Source: https://github.com/maxsteeel/NoMount, tag `v2.4.0`,
 commit `950d2ca6193d26fcd460e39397c31758e04d06ae`, `kernel/src/`
@@ -12,6 +12,8 @@ Local deviations:
   enabled only explicitly from kebab_defconfig.
 - `Makefile`: dropped `-O3 -fno-stack-protector` from ccflags.
   The upstream getattr request-mask probe is kept verbatim.
+- `nomount.h`: `nm_debug`/`nm_info` logging macros made no-op
+  (info-level log cleanup); error logging kept.
 
 No local VFS wiring: integration is only `fs/Kconfig` source,
 `fs/Makefile` obj and the defconfig line (separate commits).

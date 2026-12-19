@@ -41,7 +41,7 @@ static struct policydb *get_policydb(void) { return &selinux_state.ss->policydb;
  * while every other CPU spins in read_lock(&ss->policy_rwlock) on any
  * SELinux check. Holding the write spinlock across that work deadlocks
  * / watchdog-bites during PID 1 second_stage execve (observed as
- * early CrashDump on kebab/Havoc-OS 11, old stage1 1e9060e0).
+ * early CrashDump on kebab/Havoc-OS 11).
  * Returning NULL selects the classic stop_machine() path in both
  * callers instead. Necessary 4.19 adaptation, not a dirty patch.
  */

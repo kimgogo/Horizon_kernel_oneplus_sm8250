@@ -134,7 +134,7 @@ config KPM
       This option is suitable for scenarios where you need to force KPM to be enabled.
       but it may affect system stability.
       Upstream builds KPM only on Linux 5.10+; this tree also builds
-      it on 4.19 when explicitly enabled (align stage8 deviation).
+      it on 4.19 when explicitly enabled (local deviation).
       Requires the KernelPatch host (kpimg) injected into the image.
     select KALLSYMS
     select KALLSYMS_ALL

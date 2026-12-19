@@ -515,7 +515,7 @@ void __init ksu_extension_init(void)
 void __init ksu_extension_register_all(void)
 {
     /*
-     * KPM is built when CONFIG_KPM=y (align stage8: also on 4.19);
+     * KPM is built when CONFIG_KPM=y (also on 4.19);
      * otherwise no handler exists and userspace sees it as
      * unsupported. CPU spoof is built
      * on every supported kernel (3.4+).

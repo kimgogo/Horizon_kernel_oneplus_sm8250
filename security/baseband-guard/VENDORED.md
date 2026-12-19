@@ -4,7 +4,7 @@
 - Branch: main
 - Commit: 48d9fdea643bcb41d204541400e9d8656b97a54f
 - Upstream commit date: 2026-11-23
-- Vendored: 2026-12-18 (phase3 align stage2)
+- Vendored: 2026-12-18
 
 Real files only: setup.sh, docs/, .github/ and sepatch.txt are not
 vendored (sepatch.txt content is applied to security/selinux/Makefile).
@@ -22,10 +22,9 @@ Wiring: security/Kconfig sources this Kconfig before endmenu;
 security/Makefile appends obj-$(CONFIG_BBG) += baseband-guard/ at the
 very end (file_permission hook list order); SELinux objsec.h carries
 bbg_cred + bbg_tracing.h (real copy of tracing/tracing.h) and
-security/selinux/Makefile carries the DEFINE_LSM probe, same as old
-stage6 commit 683d8e421.
+security/selinux/Makefile carries the DEFINE_LSM probe.
 
-Local deviation (stage2-fix): tracing/tracing.c SID resolution caches
+Local deviation: tracing/tracing.c SID resolution caches
 only on success and retries failed lookups on next execve. Upstream
 48d9fdea caches -EINVAL permanently; ksu/magisk domains are injected
 after policy load, so the first execve poisoned the cache and BBG

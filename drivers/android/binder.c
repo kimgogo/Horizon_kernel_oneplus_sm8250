@@ -3209,10 +3209,8 @@ static void rkx_free_async_locked(struct binder_transaction *t,
 		return;
 	if (strategy == RKX_FREE_ASYNC_BY_DATA &&
 	    t->buffer->data_size > RKX_FA_BY_DATA_MAX) {
-		/* over the cap: drop nothing, but make it visible */
-		pr_info_ratelimited("rekernel_x: free-async BY_DATA oversize skip (no drop) pid=%d code=%d data_size=%zu oversize_skips=%ld\n",
-				    proc->pid, t->code, t->buffer->data_size,
-				    atomic_long_inc_return(&rkx_fa_by_data_oversize_skips));
+		/* over the cap: drop nothing, but count the skip */
+		atomic_long_inc(&rkx_fa_by_data_oversize_skips);
 		return;
 	}
 	list_for_each_entry(w, &node->async_todo, entry) {
@@ -3245,13 +3243,9 @@ static void rkx_free_async_locked(struct binder_transaction *t,
 		fw->t = old;
 		INIT_WORK(&fw->work, rkx_fa_release);
 		if (strategy == RKX_FREE_ASYNC_BY_DATA)
-			pr_info_ratelimited("rekernel_x: free-async BY_DATA drop pid=%d code=%d by_data_drops=%ld\n",
-					    proc->pid, t->code,
-					    atomic_long_inc_return(&rkx_fa_by_data_drops));
+			atomic_long_inc(&rkx_fa_by_data_drops);
 		else
-			pr_info_ratelimited("rekernel_x: free-async BY_CODE drop pid=%d code=%d by_code_drops=%ld\n",
-					    proc->pid, t->code,
-					    atomic_long_inc_return(&rkx_fa_by_code_drops));
+			atomic_long_inc(&rkx_fa_by_code_drops);
 		schedule_work(&fw->work);
 		return;
 	}
@@ -5651,7 +5645,7 @@ static int binder_ioctl_get_freezer_info(
 }
 
 /*
- * BINDER_FREEZE/BINDER_GET_FROZEN_INFO hardening (phase2d, not upstream):
+ * BINDER_FREEZE/BINDER_GET_FROZEN_INFO hardening (not upstream):
  * upstream relies on Android sepolicy to keep these ioctls away from
  * unprivileged callers, but the Android 11 sepolicy on this device does
  * not gate them -- /dev/binder is reachable by apps, so any app could

@@ -499,21 +499,15 @@ static inline void kfree_byref(void *buf) { kfree(*(void **)buf); }
 #endif // !CONFIG_KSU_DEBUG
 
 /**
- * no-op all dmesg/printk logging messages
+ * no-op info-level dmesg logging (warn/err kept)
  * option offerred to shut up KernelSU's logging.
  *
  */
 #if defined(CONFIG_KSU_NOPRINTK) && !defined(CONFIG_KSU_DEBUG)
-#define pr_emerg(...)	do { } while (0)
-#define pr_alert(...)	do { } while (0)
-#define pr_crit(f...)	do { } while (0)
-#define pr_err(...)	do { } while (0)
-#define pr_warn(...)	do { } while (0)
 #define pr_notice(...)	do { } while (0)
 #define pr_info(...)	do { } while (0)
 #define pr_debug(...)	do { } while (0)
 #define pr_devel(...)	do { } while (0)
-#define printk(...)	do { } while (0)
 #endif // CONFIG_KSU_NOPRINTK && !CONFIG_KSU_DEBUG
 
 // no ratelimit

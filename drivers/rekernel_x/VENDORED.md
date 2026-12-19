@@ -1,4 +1,4 @@
-# Vendored ReKernel-X (phase3 align stage5)
+# Vendored ReKernel-X
 
 Source: https://github.com/myflavor/ReKernel-X, v1.6 tip
 `8c217319` (`LKM-Source/`). The previous single-file local

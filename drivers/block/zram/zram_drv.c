@@ -1893,9 +1893,6 @@ static ssize_t disksize_store(struct device *dev,
 		goto out_unlock;
 	}
 
-	pr_info_ratelimited("zram: disksize requested %llu bytes by %s (pid %d), applying %llu bytes\n",
-			    requested, current->comm, current->pid,
-			    disksize);
 
 	disksize = PAGE_ALIGN(disksize);
 	if (!zram_meta_alloc(zram, disksize)) {

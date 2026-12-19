@@ -4,7 +4,7 @@
 
 /* KPM extension glue (extension/kpm.c). Sticky state + io passthrough
  * to the actual KPM control surface (extension/kpm/kpm.c). Built
- * when CONFIG_KPM=y (align stage8: also on 4.19). */
+ * when CONFIG_KPM=y (also on 4.19). */
 int ksu_extension_kpm_get(u32 id, u64 *value);
 int ksu_extension_kpm_io(u32 id, void __user *raw);
 void ksu_extension_kpm_apply_forced(u32 id, u64 value);
