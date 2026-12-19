@@ -1,0 +1,24 @@
+diff --git a/kernel/base/hotpatch.c b/kernel/base/hotpatch.c
+index 789075d..c71585b 100644
+--- a/kernel/base/hotpatch.c
++++ b/kernel/base/hotpatch.c
+@@ -184,6 +184,19 @@ int hotpatch_init()
+         log_boot("hotpatch backend: legacy aarch64_insn_patch_text");
+         return 0;
+     }
++    if (kver < VERSION(5, 0, 0)) {
++        /* 4.19 vendor fix (not yet upstream): the alias path rewrites
++         * *alias_entry to retarget the alias page without any TLBI for
++         * the alias VA. With MODULES=n (STRICT_MODULE_RWX off) 4.19
++         * patch_map() returns the alias VA itself, so a stale alias
++         * translation makes later hooks write into the first hook's
++         * page (copy_process) instead of their targets. Leave
++         * alias_pte == 0 so hotpatch_nosync() always takes the direct
++         * PTE-flip path (modify_entry_kernel: CONT group + broadcast
++         * TLBI + icache flush), already proven on this tree. */
++        log_boot("hotpatch backend: framework (alias_page: %llx, alias_pte: %llx)\n", alias_page, alias_pte);
++        return 0;
++    }
+     alias_page = vmalloc(page_size);
+     if (alias_page) {
+         alias_entry = pgtable_entry_kernel((uintptr_t)alias_page);

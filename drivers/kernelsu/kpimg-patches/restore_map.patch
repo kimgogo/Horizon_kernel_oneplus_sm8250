@@ -1,0 +1,71 @@
+diff --git a/kernel/base/start.c b/kernel/base/start.c
+index 0a4cb49..9a33442 100644
+--- a/kernel/base/start.c
++++ b/kernel/base/start.c
+@@ -518,6 +518,36 @@ static void prot_myself()
+ // sched_init: the anchor functions (tcp_init_sock & friends) must be
+ // restored before any of them can be called again, and the tail return
+ // below in start() never executes the anchor bytes after this.
++//
++// 4.19 vendor fix (not yet upstream): the anchor (tcp_init_sock) is not
++// page-aligned, so iterating from `start` in page_size steps makes the
++// first write window cross into the next, still read-only page and fault
++// in paging_init. Iterate aligned pages and clip writes to each page.
++// Kernel text may use CONT_PTE groups: permission changes must cover the
++// whole contiguous group (same form as hotpatch modify_entry_kernel) and
++// the TLB flush must cover the group range, otherwise the CPU may keep a
++// stale read-only contiguous translation.
++static void restore_map_set_prot(uint64_t va, uint64_t *pte, uint64_t value)
++{
++    if (!pte_valid_cont(*pte) && !pte_valid_cont(value)) {
++        *pte = value;
++        flush_tlb_kernel_page(va);
++        return;
++    }
++
++    uint64_t pa_mask = ((1ull << (48 - page_shift)) - 1) << page_shift;
++    uint64_t prot = value & ~pa_mask;
++    uint64_t *p = (uint64_t *)((uint64_t)pte & ~(sizeof(*pte) * CONT_PTES - 1));
++    for (int k = 0; k < CONT_PTES; k++, p++) {
++        *p = (*p & pa_mask) | prot;
++    }
++    *pte = value;
++
++    uint64_t cont_size = (uint64_t)CONT_PTES * page_size;
++    uint64_t cont_start = align_floor(va, cont_size);
++    flush_tlb_kernel_range(cont_start, cont_start + cont_size);
++}
++
+ static int map_restored = 0;
+ void restore_map()
+ {
+@@ -528,16 +558,22 @@ void restore_map()
+     uint64_t end = start + start_preset.map_backup_len;
+     log_boot("Restore: %llx, %llx\n", start, end);
+ 
+-    for (uint64_t i = start; i < align_ceil(end, page_size); i += page_size) {
++    for (uint64_t i = align_floor(start, page_size); i < end; i += page_size) {
+         uint64_t *pte = pgtable_entry_kernel(i);
+         uint64_t orig = *pte;
+-        *pte = (orig | PTE_DBM) & ~PTE_RDONLY;
+-        flush_tlb_kernel_page(i);
+-        for (uint64_t j = i; j >= start && j < end && j < i + page_size; j += 8) {
+-            *(uint64_t *)j = *(uint64_t *)(start_preset.map_backup + (j - start));
++        restore_map_set_prot(i, pte, (orig | PTE_DBM) & ~PTE_RDONLY);
++        uint64_t j = i < start ? start : i;
++        uint64_t jend = i + page_size < end ? i + page_size : end;
++        for (; j < jend; j += 8) {
++            if (j + 8 <= jend) {
++                *(uint64_t *)j = *(uint64_t *)(start_preset.map_backup + (j - start));
++            } else {
++                for (uint64_t b = j; b < jend; b++) {
++                    *(uint8_t *)b = start_preset.map_backup[b - start];
++                }
++            }
+         }
+-        *pte = orig;
+-        flush_tlb_kernel_page(i);
++        restore_map_set_prot(i, pte, orig);
+     }
+     flush_icache_all();
+ }
