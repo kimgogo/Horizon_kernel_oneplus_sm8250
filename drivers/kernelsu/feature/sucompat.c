@@ -436,11 +436,53 @@ static __always_inline bool is_su_allowed(const void **ptr_to_check)
 #endif // KSU_CAN_USE_JUMP_LABEL
 #endif
 
-	// Authorization is always rechecked by uid; seccomp state and the
-	// managed mark are not credentials.
-	if (!ksu_is_allow_uid_for_current(current_uid().val))
+	// put ret hot on insn pipeline
+	if (likely(ksu_is_seccomp_enabled()))
 		return false;
 
+	// pass through tagged task from setuid hook
+	if (test_thread_flag(TIF_KSU_MANAGED))
+		goto check_ptr;
+
+#ifdef CONFIG_KSU_ENABLE_FULL_UID_CHECKS
+	if (!ksu_is_allow_uid_for_current(current_uid().val))
+		return false;
+	goto check_ptr;
+#else /* ! CONFIG_KSU_ENABLE_FULL_UID_CHECKS */
+	// so if its root but not ksu domain, deny, see __ksu_is_allow_uid_for_current
+	uid_t uid = current_uid().val;
+	if (!!uid)
+		goto uid_check;
+
+	if (!is_ksu_domain())
+		return false;
+	goto check_ptr;
+
+uid_check:
+#ifdef CONFIG_KSU_SHELL_HAS_SU_ALWAYS
+	/**
+	 * NOTE: if shell always has su anyway, and full uid checks are disabled, 
+	 * we can skip all these checks. this goto is for explicitness / code style
+	 */
+	 goto check_ptr;
+	 __builtin_unreachable();
+#else /* default behavior */
+	/**
+	 * NOTE: shell has its seccomp disabled, so we only need
+	 * to check for this thing. short-circuit if not shell! 
+	 * as we allow apps on setuid lsm by disabling seccomp
+	 */
+	if (likely(uid != 2000))
+		goto check_ptr;
+
+	/**
+	 * use our noinline copy. only shell falls through this. nbd that
+	 * it opens up a stack frame. having small code around here is worth
+	 */
+	if (!__ksu_is_allow_uid_copy(uid))
+		return false;
+#endif /* default behavior */
+#endif /* ! CONFIG_KSU_ENABLE_FULL_UID_CHECKS */
 check_ptr:
 	assume(!!ptr_to_check);
 	if (unlikely(!ptr_to_check))
@@ -521,9 +563,7 @@ static noinline int ksyscall_execve_ksud(const char *fn_name, void ***u_argv, vo
 	if (!current->mm)
 		return -EPERM;
 
-	const struct cred *old_cred = override_creds(ksu_cred);
 	struct file *file = filp_open("/data/adb/ksud", O_RDONLY, 0);
-	revert_creds(old_cred);
 	if (IS_ERR(file))
 		return PTR_ERR(file);
 
@@ -572,7 +612,7 @@ static noinline int ksyscall_execve_ksud(const char *fn_name, void ***u_argv, vo
 	uint32_t __user *c_ptr = (uint32_t __user *)argv;
 	int i = 0;
 
-	while (!get_user(buf4, &c_ptr[i]) && !!buf4 && i < 127) {
+	while ( i < 127 && !get_user(buf4, &c_ptr[i]) && !!buf4) {
 		uintptr_t buf8 = (uintptr_t)buf4;
 		if (!!put_user(buf8, &m_argv[i]))
 			break;
@@ -584,7 +624,7 @@ static noinline int ksyscall_execve_ksud(const char *fn_name, void ***u_argv, vo
 	i = 0;
 	c_ptr = (uint32_t __user *)envp;
 
-	while (!get_user(buf4, &c_ptr[i]) && !!buf4 && i < 127) {
+	while (i < 127 && !get_user(buf4, &c_ptr[i]) && !!buf4) {
 		uintptr_t buf8 = (uintptr_t)buf4;
 		if (!!put_user(buf8, &m_envp[i]))
 			break;
@@ -616,6 +656,9 @@ ksyscall_exec:;
 	/**
 	 * on old abi, we can use kernel_execve. however, just like userspace execve,
 	 * this does NOT return to caller on success, so we install fd before exec
+	 *
+	 * we can inline kernel_execve here (do_execve + return asm handling) and 
+	 * put fd install before return but thats kinda too much.
 	 */
 	ksu_install_su_fd(); // ksu#3679
 	pr_info("su_compat: %s su->%s!\n", fn_name, fd_path);
@@ -678,7 +721,7 @@ static __always_inline void ksu_sucompat_user_common(const char __user **filenam
 }
 
 // sys_faccessat
-SUCOMPAT_HOOK_TYPE ksu_handle_faccessat(int *dfd, const char __user **filename_user, int *mode, int *__unused_flags)
+SUCOMPAT_HOOK_TYPE ksu_handle_faccessat(int *dfd, const char __user **filename_user, int *mode, int *flags)
 {
 	ksu_sucompat_user_common(filename_user, "sys_faccessat");
 	return 0;
@@ -786,7 +829,7 @@ SUCOMPAT_HOOK_TYPE ksu_handle_execveat(int *fd, struct filename **filename_ptr, 
 // take note: char *filename, for do_execve_common on < 3.14
 SUCOMPAT_HOOK_TYPE ksu_legacy_execve_sucompat(const char **filename_ptr, void *argv, void *envp)
 {
-	ksu_sucompat_kernel_execve((int *)AT_FDCWD, (void **)filename_ptr, argv, envp, 0, "do_execve_common");
+	ksu_sucompat_kernel_execve((int *)AT_FDCWD, (void **)filename_ptr, argv, envp, nullptr, "do_execve_common");
 	return 0;
 }
 

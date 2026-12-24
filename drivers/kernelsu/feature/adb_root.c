@@ -164,6 +164,9 @@ envp_count_done:
 
 static noinline void do_ksu_adb_root_execve(void **restrict filename_kernel, const char __user **filename_user, void ***restrict envp_in)
 {
+	if (likely(ksu_is_seccomp_enabled()))
+		return;
+
 	uid_t uid = current_euid().val;
 	if (uid != 0 && uid != 2000)
         	return;
@@ -257,14 +260,8 @@ long ksu_adb_root_handle_execveat(const char *filename, void ***envp_user_ptr)
 	if (!filename || !envp_user_ptr)
 		return 0;
 
-	// mirror the non-SUSFS path: only root/shell may trigger adb root
-	uid_t uid = current_euid().val;
-	if (uid != 0 && uid != 2000)
-		return 0;
-
-	// exact adbd paths only: apex (A12+) and /system/bin (A11)
-	if (strcmp(filename, "/apex/com.android.adbd/bin/adbd") &&
-	    strcmp(filename, "/system/bin/adbd"))
+	// only /apex/com.android.adbd/bin/adbd (and its apex variants)
+	if (!susfs_starts_with(filename, "/apex/") || !susfs_ends_with(filename, "/adbd"))
 		return 0;
 
 	pr_info("%s: adbd: %s \n", __func__, filename);

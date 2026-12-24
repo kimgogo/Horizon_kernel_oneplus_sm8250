@@ -10,13 +10,6 @@
  *
  * See kernel/extension/extension.h for the broader design.
  */
-#include <linux/bitmap.h>
-#include <linux/errno.h>
-#include <linux/kernel.h>
-#include <linux/moduleparam.h>
-#include <linux/mutex.h>
-#include <linux/string.h>
-#include <linux/types.h>
 
 static const struct ksu_extension_handler *extension_handlers[KSU_EXTENSION_MAX];
 
@@ -515,9 +508,9 @@ void __init ksu_extension_init(void)
 void __init ksu_extension_register_all(void)
 {
     /*
-     * KPM is built when CONFIG_KPM=y (also on 4.19);
-     * otherwise no handler exists and userspace sees it as
-     * unsupported. CPU spoof is built
+     * KPM is built on 3.10+; on older kernels its headers and
+     * unity-included sources are not compiled at all, so no handler
+     * exists and userspace sees it as unsupported. CPU spoof is built
      * on every supported kernel (3.4+).
      */
 #ifdef KSU_CAN_USE_KPM

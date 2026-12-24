@@ -1,8 +1,6 @@
-diff --git a/kernel/base/hotpatch.c b/kernel/base/hotpatch.c
-index 789075d..c71585b 100644
 --- a/kernel/base/hotpatch.c
 +++ b/kernel/base/hotpatch.c
-@@ -184,6 +184,19 @@ int hotpatch_init()
+@@ -186,6 +186,19 @@
          log_boot("hotpatch backend: legacy aarch64_insn_patch_text");
          return 0;
      }

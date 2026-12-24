@@ -81,27 +81,6 @@ bool ksu_is_su_session_fd(const struct file *filp)
 // Return 0 when the magic belongs to us and the call was consumed, non-zero
 // otherwise. The SUSFS kernel/reboot.c inline hook uses that to decide
 // whether the real reboot syscall has to run.
-
-/*
- * Official KernelSU keeps the manager in seccomp filter mode and only
- * allow-caches __NR_reboot so the install-magic supercall can reach the
- * kernel. 4.19 has no seccomp action cache; this is the narrow equivalent:
- * manager uid only, exact install magics only, native arm64 reboot only.
- * Anything else still goes through the app filter unchanged.
- */
-bool ksu_seccomp_allow_manager_reboot(int this_syscall)
-{
-	struct pt_regs *regs;
-
-	if (this_syscall != 142) /* arm64 __NR_reboot */
-		return false;
-	if (!is_uid_manager(current_uid().val))
-		return false;
-	regs = task_pt_regs(current);
-	return regs->regs[0] == KSU_INSTALL_MAGIC1 &&
-	       regs->regs[1] == KSU_INSTALL_MAGIC2;
-}
-
 int ksu_handle_sys_reboot(int magic1, int magic2, unsigned int cmd, void __user **arg)
 {
 	if (magic1 != KSU_INSTALL_MAGIC1)
