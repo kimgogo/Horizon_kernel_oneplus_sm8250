@@ -117,8 +117,10 @@ static char *sh_simple_transaction_get(struct file *file, const char __user *buf
 	else if (!strcmp(name, "access"))
 		ksu_hide_filter(data, size, KSU_HIDE_QUERY_ACCESS, true);
 	else if (!strcmp(name, "create") || !strcmp(name, "relabel") ||
-		 !strcmp(name, "user") || !strcmp(name, "member"))
+		 !strcmp(name, "member"))
 		ksu_hide_filter(data, size, KSU_HIDE_QUERY_PAIR, true);
+	else if (!strcmp(name, "user"))
+		ksu_hide_filter(data, size, KSU_HIDE_QUERY_USER, true);
 
 	return data;
 

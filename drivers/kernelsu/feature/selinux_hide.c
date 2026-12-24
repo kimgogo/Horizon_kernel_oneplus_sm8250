@@ -131,19 +131,20 @@ static __always_inline int ksu_hide_setxattr_inline(const char *name, void *valu
 static ssize_t (*selinux_transaction_write_fn)(struct file *file, const char __user *buf, size_t size, loff_t *pos) __read_mostly = nullptr;
 static __nocfi ssize_t ksu_selinux_transaction_write(struct file *file, const char __user *buf, size_t size, loff_t *pos)
 {
-	bool hidden = false;
-	char *kbuf = NULL;
+	char *kbuf;
+	mm_segment_t old_fs;
+	ssize_t ret;
 	enum ksu_hide_query_mode mode;
 	const char *name = file->f_path.dentry->d_name.name;
 
 	if (unlikely(!ksu_selinux_hide_enabled))
-		goto skip_destroy;
+		goto stock;
 
 	if (!ksu_is_seccomp_enabled())
-		goto skip_destroy;
+		goto stock;
 
 	if (current_uid().val < 10000)
-		goto skip_destroy;
+		goto stock;
 
 	if (!strcmp(name, "context"))
 		/* Full label before the first NUL; SUSFS replaces this handler. */
@@ -151,48 +152,50 @@ static __nocfi ssize_t ksu_selinux_transaction_write(struct file *file, const ch
 	else if (!strcmp(name, "access"))
 		mode = KSU_HIDE_QUERY_ACCESS;
 	else if (!strcmp(name, "create") || !strcmp(name, "relabel") ||
-		 !strcmp(name, "user") || !strcmp(name, "member"))
+		 !strcmp(name, "member"))
 		mode = KSU_HIDE_QUERY_PAIR;
+	else if (!strcmp(name, "user"))
+		mode = KSU_HIDE_QUERY_USER;
 	else
-		goto skip_destroy;
+		goto stock;
 
 	if (!size || size > SIMPLE_TRANSACTION_LIMIT - 1)
-		goto skip_destroy;
+		goto stock;
 
+	/*
+	 * Local carry (#59 form, device-proven): in scope, always work on
+	 * a full-length kernel copy and feed the poisoned copy to stock,
+	 * returning stock's own ret untouched. The original user buffer
+	 * is never fed to stock from here, so a hidden context never
+	 * resolves in stock/SUSFS handlers and ignored tail bytes behave
+	 * exactly as stock. Allocation or copy failure is fail-closed:
+	 * stock is called with a pointer that must fault, so it returns
+	 * -EFAULT itself and consumes the transaction slot exactly as
+	 * stock would with a bad user buffer.
+	 */
 	kbuf = kmalloc(size + 1, GFP_KERNEL);
-	if (!kbuf)
-		goto skip_destroy;
-
-	if (copy_from_user(kbuf, buf, size)) {
+	if (!kbuf || copy_from_user(kbuf, buf, size)) {
 		kfree(kbuf);
-		kbuf = NULL;
-		goto skip_destroy;
+		return selinux_transaction_write_fn(file,
+						    (const char __user *)1,
+						    size, pos);
 	}
 	kbuf[size] = '\0';
-	hidden = ksu_hide_filter(kbuf, size, mode, true);
+
+	ksu_hide_filter(kbuf, size, mode, true);
+
+	old_fs = get_fs();
+	set_fs(KERNEL_DS);
+	ret = selinux_transaction_write_fn(file, (const char __user *)kbuf,
+					   size, pos);
+	set_fs(old_fs);
+	kfree(kbuf);
 
 	/*
-	 * Run the stock write even when the query is hidden: it consumes the
-	 * fd transaction and installs the stock error/read state before we
-	 * turn the result into the same -EINVAL a stock invalid query returns.
-	 * Returning before this call is what the same-fd reuse probe detects.
-	 */
-	ssize_t ret = selinux_transaction_write_fn(file, buf, size, pos);
-	if (hidden && ret > 0) {
-		struct simple_transaction_argresp *ar = file->private_data;
-
-		if (ar) {
-			ar->size = 0;
-			ar->data[0] = '\0';
-		}
-		ret = -EINVAL;
-	}
-
-	/*
-	 * Keep the cached policy epoch at the initial reload value for non-hidden
-	 * access queries too.  DirtySepolicy compares access.seqno with the legacy
-	 * initial status counters; a real non-initial epoch (avdSeqNo=5) makes the
-	 * fake status page look inconsistent.
+	 * Keep the cached policy epoch at the initial reload value for
+	 * access queries. DirtySepolicy compares access.seqno with the
+	 * legacy initial status counters; a real non-initial epoch
+	 * (avdSeqNo=5) makes the fake status page look inconsistent.
 	 */
 	if (ret > 0 && mode == KSU_HIDE_QUERY_ACCESS) {
 		struct simple_transaction_argresp *ar = file->private_data;
@@ -210,11 +213,9 @@ static __nocfi ssize_t ksu_selinux_transaction_write(struct file *file, const ch
 		}
 	}
 
-	kfree(kbuf);
 	return ret;
 
-skip_destroy:
-	kfree(kbuf);
+stock:
 	return selinux_transaction_write_fn(file, buf, size, pos);
 }
 
@@ -225,47 +226,55 @@ static ssize_t (*sel_write_validatetrans_fn)(struct file *file,
 
 /*
  * /validatetrans is a direct write, not a transaction: it parses old, new,
- * class and task, then resolves the three contexts.  It is another context
- * oracle, so call the stock handler first (permission and error behaviour),
- * then turn a recognized hidden transition into the same -EINVAL an absent
- * context produces.  A permission denial stays -EACCES.
+ * class and task, then resolves the three contexts. It is another context
+ * oracle. Local carry (#59 form): feed the poisoned full-length kernel
+ * copy to stock and return stock's own ret untouched, so permission and
+ * error precedence are stock's own; allocation or copy failure is
+ * fail-closed via a must-fault pointer, never the original user buffer.
  */
 static __nocfi ssize_t ksu_sel_write_validatetrans(struct file *file,
 						   const char __user *buf,
 						   size_t count, loff_t *pos)
 {
-	ssize_t ret = sel_write_validatetrans_fn(file, buf, count, pos);
 	char *kbuf;
-	bool hidden;
+	mm_segment_t old_fs;
+	ssize_t ret;
 
 	if (!ksu_selinux_hide_enabled)
-		return ret;
+		goto stock;
 
 	if (!ksu_is_seccomp_enabled())
-		return ret;
+		goto stock;
 
 	if (current_uid().val < 10000)
-		return ret;
+		goto stock;
 
-	if (!count || count >= PAGE_SIZE)
-		return ret;
+	/* Size/pos gates stock applies before looking at the payload. */
+	if (!count || count >= PAGE_SIZE || *pos != 0)
+		goto stock;
 
 	kbuf = kmalloc(count + 1, GFP_KERNEL);
-	if (!kbuf)
-		return ret;
-
-	if (copy_from_user(kbuf, buf, count)) {
+	if (!kbuf || copy_from_user(kbuf, buf, count)) {
 		kfree(kbuf);
-		return ret;
+		return sel_write_validatetrans_fn(file,
+						  (const char __user *)1,
+						  count, pos);
 	}
 	kbuf[count] = '\0';
-	hidden = ksu_hide_filter(kbuf, count, KSU_HIDE_QUERY_TRANS, true);
+
+	ksu_hide_filter(kbuf, count, KSU_HIDE_QUERY_TRANS, true);
+
+	old_fs = get_fs();
+	set_fs(KERNEL_DS);
+	ret = sel_write_validatetrans_fn(file, (const char __user *)kbuf,
+					 count, pos);
+	set_fs(old_fs);
 	kfree(kbuf);
 
-	if (hidden && (ret > 0 || ret == -EPERM))
-		ret = -EINVAL;
-
 	return ret;
+
+stock:
+	return sel_write_validatetrans_fn(file, buf, count, pos);
 }
 
 static void ksu_init_hook_validatetrans_write(void)
@@ -523,9 +532,14 @@ static int ksu_selinux_hide_init_thread(void *data)
 	const char *init_adb_args[] = { "init", "adb_data_file", NULL };
 	ksu_add_shit_to_list(KSU_SEPOLICY_CMD_NORMAL_PERM, init_adb_args);
 
-	// we move this to a module instead
-	// const char *adbroot_args[] = { "adbroot", NULL };
-	// ksu_add_shit_to_list(KSU_SEPOLICY_CMD_TYPE, adbroot_args);
+	/* Local carry: LSPosed and adbroot types exist on this ROM and
+	 * must stay hidden; upstream leaves adbroot to a module and does
+	 * not list lsposed_file. */
+	const char *adbroot_args[] = { "adbroot", NULL };
+	ksu_add_shit_to_list(KSU_SEPOLICY_CMD_TYPE, adbroot_args);
+
+	const char *lsposed_file_args[] = { "lsposed_file", NULL };
+	ksu_add_shit_to_list(KSU_SEPOLICY_CMD_TYPE, lsposed_file_args);
 
 	int tries = 0;
 try_again:
@@ -556,6 +570,14 @@ page_ok:
 	} else {
 		pr_warn("selinux_hide: fake status not ready, SUSFS status spoof disabled\n");
 	}
+	/*
+	 * Local carry: this tree's SUSFS has no fake_status /
+	 * ksu_selinux_hide_running consumer in security/selinux, so
+	 * nothing would serve the fake status page while /access seqno
+	 * is spoofed to 1. Install the status fops hijack here as well
+	 * (fake page already prepared above), exactly the #59 form.
+	 */
+	ksu_init_hook_sel_handle_status_ops_open();
 	ksu_susfs_selinux_hide_init();
 #else
 	init_arm64_selinux_hide();

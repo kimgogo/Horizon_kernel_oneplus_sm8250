@@ -96,3 +96,36 @@ KP host (KPM correctly integrated, not degraded; David 2026-12-24):
 - Host-ready does not mean .kpm safe to load; config persistence
   across reboot, before-init availability and real COMMANDS catalog
   are unproven until a .kpm load test under separate approval.
+
+Local carries (following commits on this branch; each cites the
+audit #59 form, remove only when upstream reaches the same function):
+- selinux_hide status page under SUSFS: this tree's SUSFS v2.4.0 has
+  no fake_status consumer, so ksu_init_hook_sel_handle_status_ops_open()
+  is also called in the SUSFS arm64 init branch. Removal condition:
+  tree SUSFS serves fake_status itself.
+- Hidden-type list: lsposed_file and adbroot registered alongside
+  ksu/ksu_file (upstream comments adbroot out, lsposed_file absent).
+  Removal condition: upstream registers both.
+- transaction/validatetrans feeding: the poisoned full-length kernel
+  copy is fed to stock via set_fs(KERNEL_DS) and stock's ret returned
+  untouched; allocation/copy failure feeds a must-fault pointer
+  (fail-closed), never the original user buffer. PAIR queries require
+  a decimal class token before filtering; /user filters only the
+  context token, never the username. Upstream filter, timing work,
+  seqno rewrite and poison spelling kept. Removal condition: upstream
+  adopts kernel-copy feeding with fail-closed behaviour.
+- adb_root SUSFS entry: exact paths /apex/com.android.adbd/bin/adbd
+  and /system/bin/adbd (Havoc-OS Android 11) behind an euid 0/2000
+  gate, narrower than upstream by design. Removal condition: upstream
+  matches exact paths with the euid gate.
+- NOPRINTK narrowed to info level (notice/info/debug/devel);
+  pr_warn/pr_err/printk kept so sepolicy/KPM failures stay visible.
+  Removal condition: upstream narrows NOPRINTK the same way.
+- Seccomp filter mode via managed mark (separate commit, local
+  redesign 07e9bd1ce adapted): manager/root-allowed tasks keep their
+  seccomp filter; TIF_KSU_MANAGED mark plus UID recheck identifies
+  managed tasks, selinux_hide exempts them at every gate site,
+  escape_to_root still disables seccomp for the root shell, manager
+  reboot magic gets the narrow bypass in kernel/seccomp.c (already
+  in tree). Removal condition: upstream keeps filter mode with an
+  equivalent managed-task identification.

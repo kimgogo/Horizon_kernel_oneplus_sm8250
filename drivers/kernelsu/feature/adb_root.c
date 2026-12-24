@@ -260,8 +260,16 @@ long ksu_adb_root_handle_execveat(const char *filename, void ***envp_user_ptr)
 	if (!filename || !envp_user_ptr)
 		return 0;
 
-	// only /apex/com.android.adbd/bin/adbd (and its apex variants)
-	if (!susfs_starts_with(filename, "/apex/") || !susfs_ends_with(filename, "/adbd"))
+	/* Local carry: mirror the non-SUSFS path, only root/shell may
+	 * trigger adb root, and match exact adbd paths only. Havoc-OS
+	 * Android 11 runs /system/bin/adbd; upstream's /apex/ prefix +
+	 * /adbd suffix form misses it and matches any apex adbd. */
+	uid_t uid = current_euid().val;
+	if (uid != 0 && uid != 2000)
+		return 0;
+
+	if (strcmp(filename, "/apex/com.android.adbd/bin/adbd") &&
+	    strcmp(filename, "/system/bin/adbd"))
 		return 0;
 
 	pr_info("%s: adbd: %s \n", __func__, filename);

@@ -243,6 +243,9 @@ enum ksu_hide_query_mode {
 	KSU_HIDE_QUERY_LABEL,
 	KSU_HIDE_QUERY_ACCESS,
 	KSU_HIDE_QUERY_PAIR,
+	/* /user: token1 is the context, token2 is the username stock
+	 * looks up as a user, not a type; never filter the username. */
+	KSU_HIDE_QUERY_USER,
 	KSU_HIDE_QUERY_TRANS,
 	/*
 	 * Full label scan for the transaction_ops write wrapper.  Unlike
@@ -537,10 +540,14 @@ static __always_inline bool ksu_hide_filter(const char *str, size_t limit,
 	if (!ksu_hide_next_token(str, limit, &cursor, &src))
 		return false;
 
+	if (mode == KSU_HIDE_QUERY_USER)
+		return ksu_hide_type_filter(&src, poison);
+
 	if (!ksu_hide_next_token(str, limit, &cursor, &tgt))
 		return false;
 
-	if (mode == KSU_HIDE_QUERY_ACCESS || mode == KSU_HIDE_QUERY_TRANS) {
+	if (mode == KSU_HIDE_QUERY_ACCESS || mode == KSU_HIDE_QUERY_TRANS ||
+	    mode == KSU_HIDE_QUERY_PAIR) {
 		if (!ksu_hide_next_token(str, limit, &cursor, &cls))
 			return false;
 
