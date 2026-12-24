@@ -18,6 +18,7 @@ static void ksu_init_hook_transaction_ops_write(void);
 static void ksu_init_hook_sel_handle_status_ops_open(void);
 
 static void ksu_decide_inode_setxattr(bool sh_hooked);
+static __always_inline bool ksu_selinux_hide_exempt(void); /* defined in selinux_hide.c, same unity TU */
 static void ksu_decide_setprocattr(bool sh_hooked);
 static bool ksu_selinux_hide_enabled __read_mostly;
 static struct page *ksu_fake_status_page __read_mostly;
@@ -47,7 +48,7 @@ __attribute__((used)) struct page *sh_selinux_kernel_status_page(void)
 	if (unlikely(!ksu_selinux_hide_enabled))
 		goto orig_page;
 
-	if (!ksu_is_seccomp_enabled())
+	if (!ksu_is_seccomp_enabled() || ksu_selinux_hide_exempt())
 		goto orig_page;
 
 	if (current_uid().val < 10000)
@@ -96,7 +97,7 @@ static char *sh_simple_transaction_get(struct file *file, const char __user *buf
 	if (unlikely(!ksu_selinux_hide_enabled))
 		goto skip_destroy;
 
-	if (!ksu_is_seccomp_enabled())
+	if (!ksu_is_seccomp_enabled() || ksu_selinux_hide_exempt())
 		goto skip_destroy;
 
 	if (current_uid().val < 10000)
@@ -136,7 +137,7 @@ static void sh_simple_transaction_set(struct file *file, size_t n)
 	if (unlikely(!ksu_selinux_hide_enabled))
 		return;
 
-	if (!ksu_is_seccomp_enabled())
+	if (!ksu_is_seccomp_enabled() || ksu_selinux_hide_exempt())
 		return;
 
 	if (current_uid().val < 10000)
@@ -170,7 +171,7 @@ static inline void sh_swap_seqno(struct av_decision *avd)
 {
 	if (unlikely(!ksu_selinux_hide_enabled))
 		return;
-	if (!ksu_is_seccomp_enabled())
+	if (!ksu_is_seccomp_enabled() || ksu_selinux_hide_exempt())
 		return;
 	if (current_uid().val < 10000)
 		return;
@@ -298,7 +299,7 @@ static __always_inline bool ksu_hide_match_context(const char *scontext,
 	if (unlikely(!ksu_selinux_hide_enabled))
 		return false;
 
-	if (!ksu_is_seccomp_enabled())
+	if (!ksu_is_seccomp_enabled() || ksu_selinux_hide_exempt())
 		return false;
 
 	if (current_uid().val < 10000)

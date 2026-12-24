@@ -33,14 +33,22 @@
 // enabled by default
 static bool ksu_selinux_hide_enabled __read_mostly = true;
 
+// Manager/root-allowed tasks keep their seccomp filter now; exempt them
+// from hide hooks (double-check uid so a stale inherited mark cannot exempt).
+static __always_inline bool ksu_selinux_hide_exempt(void)
+{
+	return test_thread_flag(TIF_KSU_MANAGED) &&
+	       ksu_is_allow_uid_for_current(current_uid().val);
+}
+
 // selinux_setprocattr handler
 static __always_inline int ksu_hide_setprocattr_inline(const char *name, void *value, size_t size)
 {
 	if (unlikely(!ksu_selinux_hide_enabled))
 		return 0;
 
-	// only hook when seccomp is enabled
-	if (!ksu_is_seccomp_enabled())
+	// only hook when seccomp is enabled, exempt managed tasks
+	if (!ksu_is_seccomp_enabled() || ksu_selinux_hide_exempt())
 		return 0;
 
 	// only appuid
@@ -98,8 +106,8 @@ static __always_inline int ksu_hide_setxattr_inline(const char *name, void *valu
 	if (unlikely(!ksu_selinux_hide_enabled))
 		return 0;
 
-	// only hook when seccomp is enabled
-	if (!ksu_is_seccomp_enabled())
+	// only hook when seccomp is enabled, exempt managed tasks
+	if (!ksu_is_seccomp_enabled() || ksu_selinux_hide_exempt())
 		return 0;
 
 	// only appuid
@@ -140,7 +148,7 @@ static __nocfi ssize_t ksu_selinux_transaction_write(struct file *file, const ch
 	if (unlikely(!ksu_selinux_hide_enabled))
 		goto stock;
 
-	if (!ksu_is_seccomp_enabled())
+	if (!ksu_is_seccomp_enabled() || ksu_selinux_hide_exempt())
 		goto stock;
 
 	if (current_uid().val < 10000)
@@ -243,7 +251,7 @@ static __nocfi ssize_t ksu_sel_write_validatetrans(struct file *file,
 	if (!ksu_selinux_hide_enabled)
 		goto stock;
 
-	if (!ksu_is_seccomp_enabled())
+	if (!ksu_is_seccomp_enabled() || ksu_selinux_hide_exempt())
 		goto stock;
 
 	if (current_uid().val < 10000)
@@ -459,7 +467,7 @@ static __nocfi int ksu_sel_open_handle_status(struct inode *inode, struct file *
 	if (unlikely(!ksu_selinux_hide_enabled))
 		goto orig_page;
 
-	if (!ksu_is_seccomp_enabled())
+	if (!ksu_is_seccomp_enabled() || ksu_selinux_hide_exempt())
 		goto orig_page;
 
 	if (current_uid().val < 10000)

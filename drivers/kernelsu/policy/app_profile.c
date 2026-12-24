@@ -155,6 +155,8 @@ static int escape_to_root(bool is_forced)
 
 	if (ksu_is_seccomp_enabled())
 		disable_seccomp();
+	if (!is_forced)
+		set_thread_flag(TIF_KSU_MANAGED);
 
 	if (profile->flags & FLAG_KSU_NO_NEW_PRIVS) {
 		set_thread_flag(TIF_KSU_DISABLE_ESCAPE_WITH_ROOT);
